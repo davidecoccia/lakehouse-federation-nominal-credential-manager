@@ -1,0 +1,8 @@
+subscription_id                  = "00000000-0000-0000-0000-000000000000"
+resource_group_name              = "rg-nominal-credentials"
+location                         = "germanywestcentral"
+name_prefix                      = "ncm-contoso"
+databricks_host                  = "https://adb-1234567890123456.7.azuredatabricks.net"
+databricks_workspace_resource_id = "/subscriptions/.../resourceGroups/.../providers/Microsoft.Databricks/workspaces/..."
+log_analytics_workspace_id       = "/subscriptions/.../resourceGroups/.../providers/Microsoft.OperationalInsights/workspaces/..."
+users_group_display_name         = "sg-databricks-federation-users"
