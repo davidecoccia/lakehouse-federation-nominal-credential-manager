@@ -14,8 +14,8 @@ does not harden the workspace.
 - The Entra group synced to the Databricks account (SCIM or automatic identity management) and assigned to the
   workspace. Group membership is read from Databricks, so changes in Entra reach the users stack after the sync.
 - Log Analytics workspace with Microsoft Sentinel enabled.
-- Tools: Terraform ≥ 1.11 (write-only arguments, ephemeral resources); providers `azurerm` ≥ 4.x with `value_wo`,
-  `azuread`, `databricks` (with `secret_storage` on schemas), `random`, `time`; Databricks CLI; Python 3.11.
+- Tools: Terraform ≥ 1.11; providers `azurerm` 4.x, `azuread`, `databricks` (with `secret_storage` on schemas),
+  `time`; Azure CLI and bash on the machine that runs `stacks/users`; Databricks CLI; Python 3.11.
 
 ## Network paths this project relies on
 
@@ -43,3 +43,16 @@ connections are owned by the platform service principal.
 - Databricks account admin and metastore admin (metastore grants, service credentials, connections, catalogs).
 
 No Microsoft Graph permission is needed: group membership is read from the Databricks account group.
+
+## Reading the users group (platform SP)
+
+Databricks returns a group's members only to workspace admins and, for account groups, to the group's managers.
+The users stack runs as the platform SP and must read the members, so choose one:
+
+- set `platform_sp_workspace_admin = true` in `stacks/platform`, which adds the platform SP to the workspace
+  `admins` group; or
+- grant the platform SP the **Group manager** role on the users group (account console → Groups → the group →
+  Permissions) and leave the variable `false`.
+
+The end-to-end suite verifies the first option. The second is the narrower grant but is not covered by the suite
+(it needs an account-level group, which the sandbox cannot create).

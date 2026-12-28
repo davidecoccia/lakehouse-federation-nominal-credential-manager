@@ -20,12 +20,6 @@ data "databricks_service_principal" "member" {
   scim_id  = each.value
 }
 
-data "azurerm_key_vault" "source" {
-  for_each            = local.sources
-  name                = each.value.key_vault_name
-  resource_group_name = var.resource_group_name
-}
-
 module "selection" {
   source       = "../../modules/unit_selection"
   source_names = keys(local.sources)
@@ -46,7 +40,7 @@ module "unit" {
   db_username          = each.value.db_username
   secret_name          = each.value.secret_name
   object_name          = each.value.object_name
-  key_vault_id         = data.azurerm_key_vault.source[each.value.source].id
+  key_vault_name       = local.sources[each.value.source].key_vault_name
   secrets_catalog_name = var.secrets_catalog_name
   connection_type      = local.sources[each.value.source].connection_type
   connection_options   = { for k, v in local.sources[each.value.source].connection_options : k => tostring(v) }

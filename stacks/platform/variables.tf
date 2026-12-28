@@ -13,6 +13,16 @@ variable "users_group_display_name" {
   type        = string
 }
 
+variable "platform_sp_workspace_admin" {
+  description = <<-EOT
+    Add the platform SP to the workspace admins group. Databricks shows group members only to workspace admins
+    (and, for account groups, to group managers); the users stack must read the users group's members.
+    Leave false if you grant the platform SP the Group manager role on the users group instead.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "identity_header" {
   description = <<-EOT
     Request header the Credential App reads the caller's username from. It must equal the Databricks username used

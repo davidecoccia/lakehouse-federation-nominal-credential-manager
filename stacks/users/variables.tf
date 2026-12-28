@@ -1,5 +1,3 @@
-variable "subscription_id" { type = string }
-variable "resource_group_name" { type = string }
 variable "databricks_host" { type = string }
 variable "users_group_display_name" {
   description = "Databricks account group (synced from Entra, assigned to the workspace)."

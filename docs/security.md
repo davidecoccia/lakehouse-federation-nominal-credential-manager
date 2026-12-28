@@ -8,7 +8,7 @@ Credential App may set any user's secret, but can never read one.
 | Identity | Allowed | Not allowed |
 |---|---|---|
 | Admin (platform stack) | Azure role assignments on the resource group; Databricks account + metastore admin; create Entra app registrations | Not used day to day |
-| **Platform SP** (users stack) | Owner of secret schemas, connections, catalogs; `CREATE CONNECTION`, `CREATE CATALOG` on the metastore; **Key Vault Secrets Officer** on each vault; reads group members through the Databricks workspace API | Use its credential for anything but Terraform runs |
+| **Platform SP** (users stack) | Owner of secret schemas, connections, catalogs; `CREATE CONNECTION`, `CREATE CATALOG` on the metastore; **Key Vault Secrets Officer** on each vault (placeholders, offboarding); reads group members through the Databricks workspace API (workspace admin or group manager, see prerequisites) | Use its credential for anything but Terraform runs |
 | Access Connector MI (service credential) | Key Vault get/list (Unity Catalog runtime reads) | Any write |
 | **Writer SP** (Credential App) | Custom Key Vault role: `secrets/setSecret/action` + `secrets/readMetadata/action` on the vaults | get (value), list, delete |
 | Logic App MI | Custom Key Vault role: `secrets/readMetadata/action`; send email via ACS | Read values |
@@ -26,13 +26,11 @@ Credential App may set any user's secret, but can never read one.
   is uploaded to the deployer's home folder (not `/Shared`); only admins may hold `CAN_MANAGE` on the app or write
   access to that folder.
 - **Terraform state** holds the writer SP client secret and the Logic App callback URL, never user passwords
-  (placeholders are written with the write-only `value_wo` argument; the e2e suite checks the state). Protect the
-  state backend.
-- **Never enable Terraform debug logging on the users stack.** On every plan and apply the azurerm provider
-  refreshes each placeholder secret, which reads the current value from Key Vault. The value is not stored in
-  state, but with `TF_LOG` / `TF_LOG_PROVIDER` at `DEBUG` or `TRACE` the provider logs full HTTP responses, so every
-  user's password would land in the run logs. The same refresh records a `SecretGet` by the platform SP per unit in
-  the Key Vault audit log on every run: alert on platform SP `SecretGet` events outside scheduled runs.
+  (the e2e suite checks the state of both stacks). Protect the state backend.
+- **Terraform never reads a password.** Placeholders are created and deleted by `modules/user_unit/placeholder.sh`,
+  which only lists, sets, recovers, disables and deletes secrets. No plan or apply fetches a secret value, so
+  passwords cannot reach state or Terraform logs, even at `TF_LOG=TRACE`. In the Key Vault audit log a `SecretGet`
+  by the platform SP is therefore never routine: alert on it.
 - **The platform admin is trusted like the platform SP.** The service credentials, the Key Vault connections and
   the secrets catalog are owned by the platform SP, so the admin has no standing access to the credential's
   identity. But the admin who applies `stacks/platform` keeps `CREATE CONNECTION` on each credential and

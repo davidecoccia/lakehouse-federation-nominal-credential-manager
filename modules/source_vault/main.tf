@@ -40,17 +40,10 @@ resource "azurerm_role_assignment" "reader" {
   principal_id         = azurerm_databricks_access_connector.reader.identity[0].principal_id
 }
 
-# Placeholders (create), offboarding (delete) and Terraform refresh (get). See docs/security.md.
+# Placeholders (list, set, recover, disable old versions) and offboarding (delete). See docs/security.md.
 resource "azurerm_role_assignment" "platform_sp" {
   scope                = azurerm_key_vault.this.id
   role_definition_name = "Key Vault Secrets Officer"
-  principal_id         = var.platform_sp_object_id
-}
-
-# The users stack resolves the vault (ARM GET) before writing placeholders; no other ARM access is needed.
-resource "azurerm_role_assignment" "platform_sp_reader" {
-  scope                = azurerm_key_vault.this.id
-  role_definition_name = "Reader"
   principal_id         = var.platform_sp_object_id
 }
 

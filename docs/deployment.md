@@ -25,11 +25,11 @@ Read [prerequisites.md](prerequisites.md) first.
        export ARM_TENANT_ID=... ARM_CLIENT_ID=<platform_sp_application_id>
        export ARM_USE_OIDC=true            # in CI with a federated credential; or ARM_CLIENT_SECRET=...
        export DATABRICKS_AUTH_TYPE=azure-client-secret   # or github-oidc / azure-msi, matching the above
+       az login --service-principal ...   # same SP: the placeholder script uses the Azure CLI (bash required)
        terraform -chdir=stacks/users init
        terraform -chdir=stacks/users apply
 
-   Check the `unmapped_users` and `mapped_but_not_in_group` outputs after each apply. **Never set `TF_LOG` or
-   `TF_LOG_PROVIDER` for this stack** (see [security.md](security.md)).
+   Check the `unmapped_users` and `mapped_but_not_in_group` outputs after each apply.
 
 5. **Schedule.** Run the users stack in CI on a schedule (for example hourly) or after each group or mapping
    change. Group membership is read from the Databricks account group, so Entra changes are picked up after the

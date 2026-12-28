@@ -35,6 +35,17 @@ resource "databricks_service_principal" "platform" {
   workspace_access = true
 }
 
+data "databricks_group" "admins" {
+  count        = var.platform_sp_workspace_admin ? 1 : 0
+  display_name = "admins"
+}
+
+resource "databricks_group_member" "platform_admin" {
+  count     = var.platform_sp_workspace_admin ? 1 : 0
+  group_id  = data.databricks_group.admins[0].id
+  member_id = databricks_service_principal.platform.id
+}
+
 resource "databricks_grant" "platform_metastore" {
   metastore  = data.databricks_current_metastore.this.id
   principal  = databricks_service_principal.platform.application_id

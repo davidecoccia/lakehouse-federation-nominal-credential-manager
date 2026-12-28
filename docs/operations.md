@@ -19,7 +19,8 @@ Users receive an email 30 days before the password stored in Key Vault expires, 
 
 Remove the user from the group or from the mapping and apply `stacks/users`. Grants, catalog, connection and
 secret are deleted. The secret stays recoverable according to the vault's soft-delete policy; if the same user is
-onboarded again, the soft-deleted secret is recovered and overwritten with a new placeholder.
+onboarded again, the soft-deleted secret is recovered, all restored versions are disabled, and a new placeholder
+version is added, so the user must set their password again.
 
 ## DB username change
 

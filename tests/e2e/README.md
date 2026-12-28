@@ -31,7 +31,8 @@ operator IP and the region's Databricks serverless **outbound** prefixes, taken 
 1. Copy `tests/e2e/config.example/` to `tests/e2e/config/` and replace every `CHANGE` (vault names, PostgreSQL
    host, usernames; for a service principal user B use its application ID as the username).
 2. Platform stack (as admin), with `sources_file` pointing at `tests/e2e/config/sources.yaml` and, sandbox only,
-   `key_vault_network = { default_action = "Allow", ip_rules = [] }` and `key_vault_purge_protection = false`.
+   `key_vault_network = { default_action = "Allow", ip_rules = [] }`, `key_vault_purge_protection = false` and
+   `platform_sp_workspace_admin = true`.
 3. Deploy the app: `databricks apps deploy <app_name> --source-code-path <app_source_code_path>`.
 4. Users stack **as the platform SP**, with `sources_file` and `user_mapping_file` pointing at
    `tests/e2e/config/`, and `include_service_principals = true` when user B is a service principal.
@@ -43,8 +44,10 @@ operator IP and the region's Databricks serverless **outbound** prefixes, taken 
   export `DATABRICKS_CONFIG_FILE` to keep them out of `~/.databrickscfg`.
 - The operator's `az login` identity needs Key Vault Secrets Officer on the e2e vaults and Reader on the resource
   group (the suite reads secret metadata, sets an expiry and reads Logic App runs).
-- The users-stack commands run by E2 and E6 run as the platform SP: put its `ARM_*` / `DATABRICKS_*` variables in
-  a `KEY=VALUE` file under `tests/e2e/config/` and export `E2E_STACK_ENV_FILE` with its path.
+- The users-stack commands run by E2 and E6 run as the platform SP: put its `ARM_*` / `DATABRICKS_*` variables and
+  an `AZURE_CONFIG_DIR` (a separate Azure CLI profile logged in as the platform SP with
+  `az login --service-principal`) in a `KEY=VALUE` file under `tests/e2e/config/`, and export `E2E_STACK_ENV_FILE`
+  with its path. The suite's own `az` calls keep using the operator's default Azure CLI profile.
 
 ## 5. Run
 

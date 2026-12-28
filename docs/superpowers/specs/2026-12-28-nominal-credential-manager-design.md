@@ -131,10 +131,13 @@ Its credential must be protected (prefer OIDC federation from CI; no human use).
 ### 4.3 Lifecycle
 
 1. **Onboarding (users stack apply), in order:**
-   1. Create the placeholder secret in the source vault with `azurerm_key_vault_secret` using the **write-only**
-      `value_wo` argument fed by an `ephemeral "random_password"`: no expiry, `status=placeholder`. Write-only
-      values are never persisted in state, and `ignore_changes` on tags/expiry/content type keeps Terraform from
-      touching what the app manages. **Real passwords must never enter Terraform state.**
+   1. Create the placeholder secret in the source vault with `modules/user_unit/placeholder.sh` (a
+      `terraform_data` create/destroy provisioner using the Azure CLI): random value, no expiry,
+      `status=placeholder`. The script never reads a secret value, so Terraform never fetches a real password —
+      not into state, not into logs. (Updated 2026-12-28: `azurerm_key_vault_secret` with `value_wo` kept values
+      out of state but read every current password on each refresh, which `TF_LOG=DEBUG` would print.) An
+      existing secret is never overwritten; a soft-deleted one is recovered, its old versions disabled, and a new
+      placeholder version added. **Real passwords must never enter Terraform state or logs.**
    2. Ensure Unity Catalog has imported the secret: a `data "databricks_secret_uc"` lookup by full name (reading
       by name works before the asynchronous import lists it, and returns metadata only) gates the connection.
    3. Create the connection: source options, `user = <db_username>`,

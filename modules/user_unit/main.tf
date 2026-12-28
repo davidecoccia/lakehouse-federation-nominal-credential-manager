@@ -1,32 +1,33 @@
-# The placeholder value is ephemeral and written with value_wo: it is never stored in state, and the real
-# password (written later by the Credential App) is never read into state either.
-ephemeral "random_password" "placeholder" {
-  length  = 48
-  special = false
-}
+# The placeholder is written by a script that never reads a secret value, so Terraform never fetches a real
+# password: not into state, and not into logs (a provider-managed secret would be read back on every refresh).
+resource "terraform_data" "placeholder" {
+  input            = { vault_name = var.key_vault_name, secret_name = var.secret_name }
+  triggers_replace = [var.key_vault_name, var.secret_name]
 
-resource "azurerm_key_vault_secret" "this" {
-  name             = var.secret_name
-  key_vault_id     = var.key_vault_id
-  value_wo         = ephemeral.random_password.placeholder.result
-  value_wo_version = 1
-  content_type     = "password"
-  tags = {
-    owner        = var.username
-    source       = var.source_name
-    status       = "placeholder"
-    "managed-by" = "nominal-credential-manager"
+  provisioner "local-exec" {
+    command = "bash ${path.module}/placeholder.sh create"
+    environment = {
+      VAULT_NAME  = var.key_vault_name
+      SECRET_NAME = var.secret_name
+      OWNER       = var.username
+      SOURCE      = var.source_name
+    }
   }
 
-  lifecycle {
-    ignore_changes = [tags, expiration_date, not_before_date, content_type]
+  provisioner "local-exec" {
+    when    = destroy
+    command = "bash ${path.module}/placeholder.sh delete"
+    environment = {
+      VAULT_NAME  = self.input.vault_name
+      SECRET_NAME = self.input.secret_name
+    }
   }
 }
 
 # Lookup by name makes Unity Catalog import the new external secret before the connection references it.
 data "databricks_secret_uc" "this" {
   full_name  = "${var.secrets_catalog_name}.${var.source_name}.${var.secret_name}"
-  depends_on = [azurerm_key_vault_secret.this]
+  depends_on = [terraform_data.placeholder]
 }
 
 resource "databricks_connection" "this" {
