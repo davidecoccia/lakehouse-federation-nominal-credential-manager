@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ s.TITLE }}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+    .msg { padding: .6rem; background: #e6f4ea; } .err { padding: .6rem; background: #fce8e6; }
+    fieldset { margin: 1rem 0; } label { display: block; margin: .4rem 0; }
+  </style>
+</head>
+<body>
+  <h1>{{ s.TITLE }}</h1>
+  <p>{{ s.INTRO }}</p>
+  {% if message %}<p class="msg">{{ message }}</p>{% endif %}
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  {% if not rows %}<p>{{ s.NO_UNITS }}</p>{% endif %}
+  {% for row in rows %}
+  <form method="post" action="/sources/{{ row.source }}/password" autocomplete="off">
+    <fieldset>
+      <legend>{{ row.display_name }} — <code>{{ row.catalog }}</code></legend>
+      <p>{{ row.status }}</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>New password <input type="password" name="password" maxlength="{{ max_len }}" required></label>
+      <label>Repeat password <input type="password" name="confirm" maxlength="{{ max_len }}" required></label>
+      <button type="submit">Save</button>
+    </fieldset>
+  </form>
+  {% endfor %}
+</body>
+</html>
