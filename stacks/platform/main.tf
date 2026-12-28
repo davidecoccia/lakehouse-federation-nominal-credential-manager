@@ -1,6 +1,8 @@
 data "azurerm_client_config" "current" {}
 data "azurerm_resource_group" "this" { name = var.resource_group_name }
 data "databricks_current_metastore" "this" {}
+data "databricks_current_user" "deployer" {}
+data "azuread_client_config" "current" {}
 
 locals {
   sources = yamldecode(file(var.sources_file)).sources
@@ -9,10 +11,12 @@ locals {
 # --- Platform SP: runs the users stack, owns secret schemas, connections and catalogs ---
 resource "azuread_application" "platform" {
   display_name = "${var.name_prefix}-platform"
+  owners       = [data.azuread_client_config.current.object_id]
 }
 
 resource "azuread_service_principal" "platform" {
   client_id = azuread_application.platform.client_id
+  owners    = [data.azuread_client_config.current.object_id]
 }
 
 resource "azuread_application_federated_identity_credential" "platform" {
@@ -27,6 +31,8 @@ resource "azuread_application_federated_identity_credential" "platform" {
 resource "databricks_service_principal" "platform" {
   application_id = azuread_application.platform.client_id
   display_name   = "${var.name_prefix}-platform"
+  # Needed to call workspace APIs (group members, Unity Catalog, files). No SQL or cluster entitlements.
+  workspace_access = true
 }
 
 resource "databricks_grant" "platform_metastore" {
@@ -43,7 +49,16 @@ resource "databricks_catalog" "secrets" {
   comment      = "Key Vault-backed personal DB passwords. Managed by nominal-credential-manager."
 }
 
+# Ownership moves to the platform SP at creation; the admin running this stack keeps only what it needs to
+# create the schemas and the volume below. No READ SECRET: the admin cannot read passwords through Unity Catalog.
+resource "databricks_grant" "deployer_secrets_catalog" {
+  catalog    = databricks_catalog.secrets.name
+  principal  = data.databricks_current_user.deployer.user_name
+  privileges = ["USE_CATALOG", "USE_SCHEMA", "CREATE_SCHEMA", "CREATE_VOLUME"]
+}
+
 resource "databricks_schema" "admin" {
+  depends_on   = [databricks_grant.deployer_secrets_catalog]
   catalog_name = databricks_catalog.secrets.name
   name         = "admin"
   owner        = databricks_service_principal.platform.application_id
@@ -59,8 +74,9 @@ resource "databricks_volume" "manifest" {
 
 # --- Per source ---
 module "source_vault" {
-  source   = "../../modules/source_vault"
-  for_each = local.sources
+  source     = "../../modules/source_vault"
+  for_each   = local.sources
+  depends_on = [databricks_grant.deployer_secrets_catalog]
 
   source_name                = each.key
   key_vault_name             = each.value.key_vault_name

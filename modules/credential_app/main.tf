@@ -1,4 +1,5 @@
 data "databricks_current_user" "deployer" {}
+data "azuread_client_config" "current" {}
 
 locals {
   app_path = "${data.databricks_current_user.deployer.home}/${var.app_name}"
@@ -20,10 +21,12 @@ locals {
 
 resource "azuread_application" "writer" {
   display_name = "${var.app_name}-writer"
+  owners       = [data.azuread_client_config.current.object_id]
 }
 
 resource "azuread_service_principal" "writer" {
   client_id = azuread_application.writer.client_id
+  owners    = [data.azuread_client_config.current.object_id]
 }
 
 resource "time_rotating" "writer_secret" {
@@ -48,13 +51,20 @@ resource "databricks_secret" "writer" {
   string_value = azuread_application_password.writer.value
 }
 
+resource "databricks_directory" "app" {
+  for_each = toset(["", "/credential_app", "/credential_app/templates"])
+  path     = "${local.app_path}${each.value}"
+}
+
 resource "databricks_workspace_file" "code" {
-  for_each = local.app_files
-  source   = "${var.app_source_dir}/${each.value}"
-  path     = "${local.app_path}/${each.value}"
+  for_each   = local.app_files
+  depends_on = [databricks_directory.app]
+  source     = "${var.app_source_dir}/${each.value}"
+  path       = "${local.app_path}/${each.value}"
 }
 
 resource "databricks_workspace_file" "config" {
+  depends_on     = [databricks_directory.app]
   content_base64 = base64encode(jsonencode(local.app_config))
   path           = "${local.app_path}/config.json"
 }
