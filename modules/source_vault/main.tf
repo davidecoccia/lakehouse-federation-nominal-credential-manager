@@ -47,6 +47,13 @@ resource "azurerm_role_assignment" "platform_sp" {
   principal_id         = var.platform_sp_object_id
 }
 
+# The users stack resolves the vault (ARM GET) before writing placeholders; no other ARM access is needed.
+resource "azurerm_role_assignment" "platform_sp_reader" {
+  scope                = azurerm_key_vault.this.id
+  role_definition_name = "Reader"
+  principal_id         = var.platform_sp_object_id
+}
+
 resource "databricks_credential" "reader" {
   name    = "${var.source_name}_kv_reader"
   purpose = "SERVICE"

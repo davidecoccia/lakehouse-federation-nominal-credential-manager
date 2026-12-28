@@ -2184,7 +2184,7 @@ data "databricks_user" "member" {
 
 data "databricks_service_principal" "member" {
   for_each = var.include_service_principals ? toset(data.databricks_group.users.service_principals) : toset([])
-  sp_id    = each.value
+  scim_id  = each.value
 }
 
 data "azurerm_key_vault" "source" {
