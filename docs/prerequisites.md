@@ -1,0 +1,40 @@
+# Prerequisites
+
+This project assumes that the surrounding Azure and Azure Databricks environment is already **secure and
+compliant** with your organisation's policies. It does not create networks, private endpoints or DNS zones, and it
+does not harden the workspace.
+
+## Provided by you (assumed secure)
+
+- Azure networking in place: Key Vault private endpoints and DNS; connectivity from Databricks compute (serverless
+  NCC or VNet-injected workspace) to each source.
+- Azure Databricks Premium workspace with Unity Catalog; Unity Catalog secrets with Key Vault backing, Databricks
+  Apps and the Lakehouse Federation connector for each source available in the region (Teradata: DBR 16.1+ or
+  pro/serverless SQL warehouse, TD2 authentication only).
+- The Entra group synced to the Databricks account (SCIM or automatic identity management) and assigned to the
+  workspace. Group membership is read from Databricks, so changes in Entra reach the users stack after the sync.
+- Log Analytics workspace with Microsoft Sentinel enabled.
+- Tools: Terraform ≥ 1.11 (write-only arguments, ephemeral resources); providers `azurerm` ≥ 4.x with `value_wo`,
+  `azuread`, `databricks` (with `secret_storage` on schemas), `random`, `time`; Databricks CLI; Python 3.11.
+
+## Network paths this project relies on
+
+- The Terraform runner for `stacks/users` needs data-plane network access to the vaults (it creates the
+  placeholder secrets).
+- Unity Catalog must reach each vault (serverless NCC private endpoint, or whatever Key Vault firewall settings
+  your network policy allows).
+- The Credential App (serverless) must reach each vault to set secrets.
+
+## Compute used by end users
+
+Users must query their catalogs from **serverless or standard access mode** compute (SQL warehouses, serverless
+notebooks, standard clusters). Dedicated (single-user) compute requires the caller to own the connection, and the
+connections are owned by the platform service principal.
+
+## Rights of the admin who applies `stacks/platform`
+
+- Owner, or User Access Administrator + Contributor, on the resource group (custom roles, role assignments).
+- Entra rights to create app registrations (platform SP and writer SP).
+- Databricks account admin and metastore admin (metastore grants, service credentials, connections, catalogs).
+
+No Microsoft Graph permission is needed: group membership is read from the Databricks account group.

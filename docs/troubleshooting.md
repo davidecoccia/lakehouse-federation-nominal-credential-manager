@@ -1,0 +1,12 @@
+# Troubleshooting
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| Users stack fails creating a connection with "secret not found" | Unity Catalog has not imported the new Key Vault secret yet, or cannot reach the vault | Re-apply after a minute; Key Vault firewall / private endpoint for serverless; service credential role assignment |
+| App shows "You have no database sources assigned" for a user who has units | The identity header differs from the Databricks username | Set `identity_header` (for example `x-forwarded-preferred-username`) in the platform stack, apply, redeploy the app |
+| App says "Configuration problem" | Key Vault returned 401/403 to the writer SP | Writer role assignment on the vault; role assignment propagation delay (up to a few minutes); writer secret rotated but app not redeployed |
+| App says "Key Vault is not reachable" | Network path from serverless to the vault | NCC private endpoint, vault firewall |
+| No reminder emails | Logic App, ACS or sender domain | Logic App run history; `Communication and Email Service Owner` role for the Logic App identity; sender domain verified; Event Grid subscription healthy |
+| Queries fail right after a password change | DB password not changed first, or the connection has not refreshed its credential yet | Change the password on the database first; wait for the refresh |
+| Queries fail on a dedicated (single-user) cluster | Dedicated compute requires owning the connection | Use serverless or standard access mode compute |
+| `mapped_but_not_in_group` is not empty | Users in the mapping are missing from the group (or the identity sync has not run) | Group membership in Entra and the sync to Databricks |
