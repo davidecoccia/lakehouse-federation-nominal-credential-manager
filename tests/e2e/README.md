@@ -24,7 +24,7 @@ operator IP and the region's Databricks serverless **outbound** prefixes, taken 
 
     terraform -chdir=tests/e2e/fixture init
     terraform -chdir=tests/e2e/fixture apply -var-file=../config/fixture.tfvars
-    # subscription_id, resource_group_name, location, server_name, operator_ip, serverless_cidrs
+    # subscription_id, resource_group_name, location, server_name, operator_cidr, serverless_cidrs
 
 ## 3. Deploy both stacks with the e2e configuration
 

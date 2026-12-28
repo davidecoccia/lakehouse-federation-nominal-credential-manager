@@ -15,7 +15,8 @@ variable "subscription_id" { type = string }
 variable "resource_group_name" { type = string }
 variable "location" { type = string }
 variable "server_name" { type = string }
-variable "operator_ip" { type = string }
+# CIDR the operator machine egresses from (a /32 for a single IP, wider for a NAT pool).
+variable "operator_cidr" { type = string }
 variable "serverless_cidrs" { type = list(string) }
 
 resource "random_password" "admin" {
@@ -53,6 +54,6 @@ resource "azurerm_postgresql_flexible_server_firewall_rule" "serverless" {
 resource "azurerm_postgresql_flexible_server_firewall_rule" "operator" {
   name             = "operator"
   server_id        = azurerm_postgresql_flexible_server.this.id
-  start_ip_address = var.operator_ip
-  end_ip_address   = var.operator_ip
+  start_ip_address = cidrhost(var.operator_cidr, 0)
+  end_ip_address   = cidrhost(var.operator_cidr, -1)
 }
