@@ -1,0 +1,139 @@
+import time
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import yaml
+from databricks.sdk.errors import DatabricksError
+from databricks.sdk.service.sql import StatementState
+
+from helpers import az, latest_version, names_for, pg_exec, sql, tf, wait_query_ok
+
+PW1 = "E2e-first#2026"
+PW2 = "Rot ä#2026! "  # space + non-ASCII + trailing space: must be stored exactly as typed
+
+
+def _catalog(env, user, source):
+    return names_for(user, source)[1]
+
+
+def test_e1_onboarding(env):
+    secret_a, catalog_a = names_for(env.user_a, "pg_main")
+    assert latest_version(env.vaults["pg_main"], secret_a)["tags"]["status"] == "placeholder"
+    page_a = env.app_a.page()
+    assert "PG main" in page_a and "PG extra" in page_a and catalog_a in page_a  # header == username
+    assert "PG extra" not in env.app_b.page()
+    names = [c.name for c in env.ws_a.catalogs.list()]
+    assert catalog_a in names and _catalog(env, env.user_b, "pg_main") not in names
+
+
+def test_e2_first_password(env):
+    secret_a, catalog_a = names_for(env.user_a, "pg_main")
+    bad = env.app_a.set_password("pg_main", PW1, confirm=PW1 + "x")
+    assert bad.status_code == 400
+    assert latest_version(env.vaults["pg_main"], secret_a)["tags"]["status"] == "placeholder"
+
+    pg_exec(env.pg_host, env.pg_admin_user, env.pg_admin_password, f"ALTER ROLE e2e_user_a PASSWORD '{PW1}'")
+    assert env.app_a.set_password("pg_main", PW1).status_code == 200
+    latest = latest_version(env.vaults["pg_main"], secret_a)
+    assert latest["tags"]["status"] == "active" and latest["tags"]["owner"] == env.user_a
+    assert latest["attributes"]["expires"] is not None
+
+    wait_query_ok(env.ws_a, env.warehouse_id, f"SELECT id FROM {catalog_a}.public.e2e_probe LIMIT 1")
+
+    plan = tf(env.users_stack, "plan", "-detailed-exitcode", "-input=false", check=False)
+    assert plan.returncode == 0, plan.stdout + plan.stderr
+    for stack in (env.users_stack, env.platform_stack):
+        state = tf(stack, "state", "pull").stdout
+        assert PW1 not in state, f"password found in state of {stack}"
+
+
+def test_e3_rotation(env):
+    _, catalog_a = names_for(env.user_a, "pg_main")
+    escaped = PW2.replace("'", "''")
+    pg_exec(env.pg_host, env.pg_admin_user, env.pg_admin_password, f"ALTER ROLE e2e_user_a PASSWORD '{escaped}'")
+    assert env.app_a.set_password("pg_main", PW2).status_code == 200
+    wait_query_ok(env.ws_a, env.warehouse_id, f"SELECT id FROM {catalog_a}.public.e2e_probe LIMIT 1")
+
+
+def test_e4_isolation(env):
+    secret_a_extra, _ = names_for(env.user_a, "pg_extra")
+    before = len(az("keyvault", "secret", "list-versions", "--vault-name", env.vaults["pg_extra"],
+                    "--name", secret_a_extra))
+    assert env.app_b.set_password("pg_extra", "whatever-1").status_code == 404
+    after = len(az("keyvault", "secret", "list-versions", "--vault-name", env.vaults["pg_extra"],
+                   "--name", secret_a_extra))
+    assert after == before
+
+    _, catalog_a = names_for(env.user_a, "pg_main")
+    state, _ = sql(env.ws_b, env.warehouse_id, f"SELECT id FROM {catalog_a}.public.e2e_probe LIMIT 1")
+    assert state == StatementState.FAILED
+
+    secret_a, _ = names_for(env.user_a, "pg_main")
+    full_name = f"{env.secrets_catalog}.pg_main.{secret_a}"
+    with pytest.raises(DatabricksError):
+        env.ws_b.api_client.do("GET", f"/api/2.1/unity-catalog/secrets/{full_name}",
+                               query={"include_value": "true"})
+
+
+def _runs_since(env, since: datetime) -> list:
+    sub = az("account", "show")["id"]
+    url = (f"https://management.azure.com/subscriptions/{sub}/resourceGroups/{env.resource_group}/providers/"
+           f"Microsoft.Logic/workflows/{env.logic_app}/runs?api-version=2019-05-01")
+    runs = az("rest", "--method", "get", "--url", url)["value"]
+    return [r for r in runs if datetime.fromisoformat(r["properties"]["startTime"]) >= since]
+
+
+def _send_email_status(env, run_name: str) -> str:
+    sub = az("account", "show")["id"]
+    url = (f"https://management.azure.com/subscriptions/{sub}/resourceGroups/{env.resource_group}/providers/"
+           f"Microsoft.Logic/workflows/{env.logic_app}/runs/{run_name}/actions/Send_email?api-version=2019-05-01")
+    return az("rest", "--method", "get", "--url", url)["properties"]["status"]
+
+
+@pytest.mark.slow
+def test_e5_expiry_notification(env):
+    since = datetime.now(UTC) - timedelta(hours=2)
+    secret_b, _ = names_for(env.user_b, "pg_main")
+    placeholder = latest_version(env.vaults["pg_main"], secret_b)
+    assert placeholder["tags"]["status"] == "placeholder"
+    expires = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    az("keyvault", "secret", "set-attributes", "--id", placeholder["id"], "--expires", expires)
+
+    deadline = time.time() + 3600
+    sent, skipped = False, False
+    while time.time() < deadline and not (sent and skipped):
+        for run in _runs_since(env, since):
+            if run["properties"]["status"] != "Succeeded":
+                continue
+            status = _send_email_status(env, run["name"])
+            sent = sent or status == "Succeeded"
+            skipped = skipped or status == "Skipped"
+        time.sleep(60)
+    assert sent, "no reminder email was sent for user A's active secret"
+    assert skipped, "the placeholder event did not produce a run with Send_email skipped"
+    failed = [r["name"] for r in _runs_since(env, since) if r["properties"]["status"] == "Failed"]
+    assert failed == []
+
+
+def test_e6_offboarding_and_reonboarding(env):
+    original = env.mapping_file.read_text()
+    secret_a, catalog_a = names_for(env.user_a, "pg_main")
+    try:
+        doc = yaml.safe_load(original)
+        for users in doc["user_mapping"].values():
+            for u in list(users):
+                if u.lower() == env.user_a:
+                    users.pop(u)
+        env.mapping_file.write_text(yaml.safe_dump(doc))
+        tf(env.users_stack, "apply", "-auto-approve", "-input=false")
+
+        assert catalog_a not in [c.name for c in env.ws_admin.catalogs.list()]
+        assert catalog_a not in [c.name for c in env.ws_admin.connections.list()]
+        deleted = az("keyvault", "secret", "list-deleted", "--vault-name", env.vaults["pg_main"])
+        assert any(d["name"] == secret_a for d in deleted)
+        time.sleep(70)  # manifest cache TTL in the app is 60 s
+        assert "PG main" not in env.app_a.page()
+    finally:
+        env.mapping_file.write_text(original)
+        tf(env.users_stack, "apply", "-auto-approve", "-input=false")
+    assert latest_version(env.vaults["pg_main"], secret_a)["tags"]["status"] == "placeholder"

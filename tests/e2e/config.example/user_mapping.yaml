@@ -1,0 +1,6 @@
+user_mapping:
+  pg_main:
+    usera@CHANGE.onmicrosoft.com: e2e_user_a
+    userb@CHANGE.onmicrosoft.com: e2e_user_b
+  pg_extra:
+    usera@CHANGE.onmicrosoft.com: e2e_user_a
