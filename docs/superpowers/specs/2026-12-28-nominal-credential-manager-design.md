@@ -103,14 +103,15 @@ The two stacks do not share state; they are linked through `config/` and data-so
 | Identity | Allowed | Not allowed |
 |---|---|---|
 | Admin (platform stack) | Azure role assignments on the resource group; Databricks account + metastore admin; grant Graph read to platform SP | Not used day to day |
-| **Platform SP** (users stack) | Owner of secret schemas, connections, catalogs; `CREATE CONNECTION`, `CREATE CATALOG` on the metastore; custom Azure role on each vault: control-plane secret create/read (placeholders), data-plane delete (offboarding); Graph read of group members | Read secret values from Key Vault |
+| **Platform SP** (users stack) | Owner of secret schemas, connections, catalogs; `CREATE CONNECTION`, `CREATE CATALOG` on the metastore; **Key Vault Secrets Officer** on each vault (create placeholders, delete on offboarding; Terraform refresh needs get); Graph read of group members | Use its credential for anything but Terraform runs |
 | Access Connector MI (service credential) | Key Vault get/list (UC runtime reads) | Any write |
 | **Writer SP** (Credential App) | Custom Key Vault role: `secrets/setSecret/action` + `secrets/readMetadata/action` on the vaults | get (value), list, delete |
 | Logic App MI | Custom Key Vault role: `secrets/readMetadata/action`; send email via ACS | Read values |
 | End users (Entra group) | `CAN_USE` on the app; on their own catalog: `USE CATALOG`, `USE SCHEMA`, `SELECT` (configurable) | Any privilege on any secret; `BROWSE` or anything on other users' catalogs |
 
 **Trust boundary, stated in the README:** the platform SP is the most sensitive identity. As connection owner it
-must hold `READ SECRET` (Unity Catalog requirement), so it can technically read passwords through Unity Catalog.
+must hold `READ SECRET` (Unity Catalog requirement), so it can technically read passwords through Unity Catalog;
+for the same reason, granting it Key Vault get (needed by Terraform) adds no new capability.
 Its credential must be protected (prefer OIDC federation from CI; no human use).
 
 ### 4.2 Naming (templates configurable; these are defaults)
@@ -127,17 +128,19 @@ Its credential must be protected (prefer OIDC federation from CI; no human use).
 ### 4.3 Lifecycle
 
 1. **Onboarding (users stack apply), in order:**
-   1. Create the placeholder secret in the source vault through the **Azure control plane**
-      (`Microsoft.KeyVault/vaults/secrets`, via `azapi`): random value, no expiry, `status=placeholder`.
-      The control-plane read never returns the value, and `ignore_changes` prevents Terraform from ever
-      overwriting a real password. **Real passwords must never enter Terraform state.**
-   2. Ensure Unity Catalog has imported the secret into the backed schema.
+   1. Create the placeholder secret in the source vault with `azurerm_key_vault_secret` using the **write-only**
+      `value_wo` argument fed by an `ephemeral "random_password"`: no expiry, `status=placeholder`. Write-only
+      values are never persisted in state, and `ignore_changes` on tags/expiry/content type keeps Terraform from
+      touching what the app manages. **Real passwords must never enter Terraform state.**
+   2. Ensure Unity Catalog has imported the secret: a `data "databricks_secret_uc"` lookup by full name (reading
+      by name works before the asynchronous import lists it, and returns metadata only) gates the connection.
    3. Create the connection: source options, `user = <db_username>`,
       `password = {{secrets/<catalog>.<schema>.<secret_name>}}`, owner = platform SP.
    4. Create the foreign catalog on that connection (optional workspace binding), owner = platform SP.
    5. Grant the user the configured privileges on the catalog.
-   6. Update the **units manifest**: a JSON workspace file (`username → [{source, secret_name, catalog}]`,
-      no secrets), readable only by the app's service principal.
+   6. Update the **units manifest**: a JSON file (`username → [{source, secret_name, catalog}]`, no secrets) in a
+      Unity Catalog volume created by the platform stack, readable only by the app's service principal
+      (`READ_VOLUME` granted through the app's resources).
 2. **First password and every rotation (Credential App):** the user first changes the password on the source
    database, then sets it in the app. The app calls `setSecret` with `expires = now + password_lifetime_days`
    and `status=active` tags. The connection picks the new value up on its next credential refresh.
@@ -151,12 +154,15 @@ Its credential must be protected (prefer OIDC federation from CI; no human use).
 
 - **Stack:** Databricks App, Python 3.11, FastAPI + Jinja2 + uvicorn; one server-rendered page; no JS framework.
   UI strings in a single file (English default) for easy translation.
-- **Who is the user:** taken from the Databricks Apps forwarded identity header (lower-cased) set by the Apps proxy
-  after workspace SSO. Missing header → request rejected. Local dev mode only behind an explicit env var.
+- **Who is the user:** taken from the `X-Forwarded-Email` header (lower-cased) set by the Apps proxy after
+  workspace SSO; the header name is configurable (`X-Forwarded-Preferred-Username` is the alternative) for tenants
+  where email and Databricks username differ. Missing header → request rejected. Local dev mode only behind an
+  explicit env var.
 - **Who can open it:** `CAN_USE` granted to the Entra group only.
 - **Key Vault access:** as the **writer SP** (setSecret + readMetadata). Its client credential is stored in a
-  workspace secret scope readable only by the app's service principal and injected through app resources. If
-  Databricks Apps supports workload identity federation to Entra, use it and drop the client secret.
+  workspace secret scope readable only by the app's service principal and injected through app resources.
+  (Workload identity federation from Databricks Apps to Entra is not relied upon; it can replace the client
+  secret later.)
 - **Endpoints:**
   - `GET /` — reads the manifest, shows only the caller's sources with status from metadata
     (`not set yet` / `set on <date>, expires on <date>`). No units → message pointing to the platform team.
@@ -200,8 +206,8 @@ tests against a real deployment.
 ### 7.1 Unit tests (only these)
 
 1. **Secret-name parity:** `tests/vectors/secret_names.json` checked by one pytest test and one `terraform test`
-   with mock providers, so the app and Terraform always derive the same names.
-2. **Unit selection:** one `terraform test` (mock providers) for group ∩ mapping and the two "skipped" outputs.
+   (pure module, no providers), so the app and Terraform always derive the same names.
+2. **Unit selection:** one `terraform test` (pure module, no providers) for group ∩ mapping and the two "skipped" outputs.
 3. **App ownership rule:** one pytest test proving a caller cannot write a source that is not in their manifest
    entry, even with a crafted POST.
 
@@ -233,7 +239,7 @@ CI (GitHub Actions) runs only the static checks and unit tests; it never deploys
   pro/serverless SQL warehouse, TD2 authentication only).
 - The Entra group synced to the Databricks account.
 - Log Analytics workspace with Microsoft Sentinel enabled.
-- Tools: Terraform ≥ 1.7; providers `azurerm`, `azapi`, `azuread`, `databricks`; Databricks CLI; Python 3.11.
+- Tools: Terraform ≥ 1.11 (write-only arguments, ephemeral resources); providers `azurerm` ≥ 4.x with `value_wo`, `azuread`, `databricks` (with `secret_storage` on schemas), `random`; Databricks CLI; Python 3.11.
 - Admin rights for the platform stack (see Section 4.1).
 
 ## 9. Limits (documented in the README)
@@ -243,18 +249,20 @@ CI (GitHub Actions) runs only the static checks and unit tests; it never deploys
 - Every runtime read goes to Key Vault (latency, Key Vault transaction cost).
 - Unity Catalog imports new external secrets asynchronously.
 
-## 10. Open points to resolve at the start of the implementation plan
+## 10. Resolved open points (2026-12-28)
 
-Each has a fallback; none changes the architecture.
-
-1. Databricks Terraform provider support for Key Vault-backed secret schemas and UC secrets.
-   *Fallback:* a small, isolated REST step.
-2. Whether connection creation requires the secret to be already imported in UC, and how to force the import.
-   *Fallback:* explicit list-secrets step before creating the connection.
-3. Control-plane secret creation: confirm values are never returned on read; choose the offboarding delete
-   mechanism (control plane has no delete). *Fallback:* destroy-time data-plane delete with a delete-only role.
-4. Whether Key Vault refuses `get` on an expired secret (would break queries at expiry rather than at DB expiry).
-   *Fallback:* document the behavior; keep expiry = DB password lifetime.
-5. Which Databricks Apps header carries the Databricks username; whether Apps can use workload identity
-   federation with Entra.
-6. Whether users need `USE CONNECTION` to query a foreign catalog, or catalog grants suffice.
+1. **Provider support:** native. `databricks_schema.secret_storage { storage_type = "STORAGE_TYPE_EXTERNAL",
+   connection_name }` backs a schema with an `AZURE_KEY_VAULT` connection (`options = { vault_name, credential }`);
+   `databricks_credential { purpose = "SERVICE", azure_managed_identity {...} }` is the service credential;
+   `databricks_connection` options accept `{{secrets/...}}`; `databricks_app` supports `source_code_path` and
+   `secret` / `uc_securable` (VOLUME) resources.
+2. **Import before connection:** gate with `data "databricks_secret_uc"` (lookup by name, metadata only). E1 verifies.
+3. **Placeholders:** `azurerm_key_vault_secret.value_wo` (write-only, never in state) replaces the control-plane
+   approach; offboarding deletes natively. E2 verifies the state contains no password.
+4. **Expired secrets:** Key Vault still returns expired secrets (`exp` is informational for secret get), so
+   queries do not break at the Key Vault expiry date; they break when the DB password expires.
+5. **Identity header:** `X-Forwarded-Email` (configurable; `X-Forwarded-Preferred-Username` alternative).
+   Workload identity federation for Apps is not relied upon.
+6. **`USE CONNECTION`:** not needed to query a foreign catalog on serverless / standard access mode; catalog
+   privileges suffice. On dedicated (single-user) compute the caller must own the connection, so the README states
+   that users must query from serverless or standard access mode compute.
