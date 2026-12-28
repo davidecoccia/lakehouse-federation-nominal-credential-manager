@@ -28,6 +28,18 @@ Credential App may set any user's secret, but can never read one.
 - **Terraform state** holds the writer SP client secret and the Logic App callback URL, never user passwords
   (placeholders are written with the write-only `value_wo` argument; the e2e suite checks the state). Protect the
   state backend.
+- **Never enable Terraform debug logging on the users stack.** On every plan and apply the azurerm provider
+  refreshes each placeholder secret, which reads the current value from Key Vault. The value is not stored in
+  state, but with `TF_LOG` / `TF_LOG_PROVIDER` at `DEBUG` or `TRACE` the provider logs full HTTP responses, so every
+  user's password would land in the run logs. The same refresh records a `SecretGet` by the platform SP per unit in
+  the Key Vault audit log on every run: alert on platform SP `SecretGet` events outside scheduled runs.
+- **The platform admin is trusted like the platform SP.** The service credentials, the Key Vault connections and
+  the secrets catalog are owned by the platform SP, so the admin has no standing access to the credential's
+  identity. But the admin who applies `stacks/platform` keeps `CREATE CONNECTION` on each credential and
+  `USE CATALOG`, `USE SCHEMA`, `CREATE SCHEMA`, `CREATE VOLUME` on the secrets catalog (needed to add sources), and
+  is a metastore admin. With those rights they can create a schema backed by an existing Key Vault connection and
+  read the imported secrets. Limit who holds these roles, and alert on schema and connection creation in the
+  secrets catalog (`system.access.audit`).
 - **Key Vault expiry is informational for reads:** an expired secret still works until the DB password itself
   expires on the source.
 

@@ -1,8 +1,9 @@
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from azure.core.exceptions import HttpResponseError, ResourceNotFoundError, ServiceRequestError
+from azure.core.exceptions import AzureError, HttpResponseError, ResourceNotFoundError
 from azure.keyvault.secrets import SecretClient
 
 
@@ -28,7 +29,13 @@ class VaultWriter(Protocol):
     def latest_metadata(self, vault_uri: str, secret_name: str) -> SecretStatus | None: ...
 
 
+log = logging.getLogger("credential_app.vault")
+
+
 def _translate(exc: HttpResponseError) -> Exception:
+    # Status and Key Vault error code only: never the request, which carries the password.
+    code = getattr(getattr(exc, "error", None), "code", None)
+    log.warning("key vault call failed: status=%s code=%s", exc.status_code, code)
     if exc.status_code in (401, 403):
         return VaultPermissionError(str(exc.status_code))
     return VaultUnavailableError(str(exc.status_code))
@@ -52,7 +59,8 @@ class AzureVaultWriter:
                 secret_name, value, expires_on=expires_on, tags=tags, content_type="password")
         except HttpResponseError as exc:
             raise _translate(exc) from None
-        except ServiceRequestError:
+        except AzureError as exc:  # connection errors and timeouts
+            log.warning("key vault unreachable: %s", type(exc).__name__)
             raise VaultUnavailableError("network") from None
 
     def latest_metadata(self, vault_uri, secret_name):
@@ -63,7 +71,8 @@ class AzureVaultWriter:
             return None
         except HttpResponseError as exc:
             raise _translate(exc) from None
-        except ServiceRequestError:
+        except AzureError as exc:  # connection errors and timeouts
+            log.warning("key vault unreachable: %s", type(exc).__name__)
             raise VaultUnavailableError("network") from None
         if not versions:
             return None

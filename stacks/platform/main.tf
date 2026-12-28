@@ -50,7 +50,8 @@ resource "databricks_catalog" "secrets" {
 }
 
 # Ownership moves to the platform SP at creation; the admin running this stack keeps only what it needs to
-# create the schemas and the volume below. No READ SECRET: the admin cannot read passwords through Unity Catalog.
+# create the schemas and the volume below. No READ SECRET on the existing schemas, but CREATE SCHEMA lets the admin
+# create objects that reach the vaults: the admin is trusted like the platform SP (see docs/security.md).
 resource "databricks_grant" "deployer_secrets_catalog" {
   catalog    = databricks_catalog.secrets.name
   principal  = data.databricks_current_user.deployer.user_name
@@ -87,6 +88,7 @@ module "source_vault" {
   secrets_catalog_name       = databricks_catalog.secrets.name
   platform_sp_object_id      = azuread_service_principal.platform.object_id
   platform_sp_application_id = databricks_service_principal.platform.application_id
+  deployer_user_name         = data.databricks_current_user.deployer.user_name
   purge_protection_enabled   = var.key_vault_purge_protection
   network                    = var.key_vault_network
 }
@@ -96,6 +98,8 @@ module "credential_app" {
   source = "../../modules/credential_app"
 
   app_source_dir            = abspath("${path.root}/../../app")
+  identity_header           = var.identity_header
+  max_password_length       = var.max_password_length
   tenant_id                 = data.azurerm_client_config.current.tenant_id
   users_group_name          = var.users_group_display_name
   manifest_path             = "${databricks_volume.manifest.volume_path}/manifest.json"

@@ -13,6 +13,21 @@ variable "users_group_display_name" {
   type        = string
 }
 
+variable "identity_header" {
+  description = <<-EOT
+    Request header the Credential App reads the caller's username from. It must equal the Databricks username used
+    in user_mapping.yaml. x-forwarded-preferred-username carries the Databricks username itself; use it when email
+    and username differ in your tenant.
+  EOT
+  type        = string
+  default     = "x-forwarded-email"
+}
+
+variable "max_password_length" {
+  type    = number
+  default = 256
+}
+
 variable "sources_file" {
   type    = string
   default = "../../config/sources.yaml"

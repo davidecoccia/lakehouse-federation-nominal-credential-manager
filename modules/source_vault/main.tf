@@ -57,16 +57,29 @@ resource "azurerm_role_assignment" "platform_sp_reader" {
 resource "databricks_credential" "reader" {
   name    = "${var.source_name}_kv_reader"
   purpose = "SERVICE"
-  comment = "Read-only access to ${var.key_vault_name}. Managed by nominal-credential-manager."
+  # Owned by the platform SP: an admin owning it could read every password through the credential's identity.
+  owner = var.platform_sp_application_id
+  # Allows changing the owner while the Key Vault connection depends on the credential.
+  force_update = true
+  comment      = "Read-only access to ${var.key_vault_name}. Managed by nominal-credential-manager."
   azure_managed_identity {
     access_connector_id = azurerm_databricks_access_connector.reader.id
   }
   depends_on = [azurerm_role_assignment.reader]
 }
 
+# The credential is owned by the platform SP; the admin may only create the Key Vault connection on it.
+resource "databricks_grant" "deployer_credential" {
+  credential = databricks_credential.reader.name
+  principal  = var.deployer_user_name
+  privileges = ["CREATE_CONNECTION"]
+}
+
 resource "databricks_connection" "key_vault" {
+  depends_on      = [databricks_grant.deployer_credential]
   name            = "${var.source_name}_key_vault"
   connection_type = "AZURE_KEY_VAULT"
+  owner           = var.platform_sp_application_id
   comment         = "Key Vault backing ${var.secrets_catalog_name}.${var.source_name}. Managed by nominal-credential-manager."
   options = {
     vault_name = azurerm_key_vault.this.name

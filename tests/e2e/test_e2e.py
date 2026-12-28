@@ -42,9 +42,15 @@ def test_e2_first_password(env):
 
     plan = tf(env.users_stack, "plan", "-detailed-exitcode", "-input=false", check=False)
     assert plan.returncode == 0, plan.stdout + plan.stderr
+    _assert_password_not_in_state(env, PW1)
+
+
+def _assert_password_not_in_state(env, password: str) -> None:
+    # A refresh-only apply writes state while the real password is current, so a leak would show up here.
+    tf(env.users_stack, "apply", "-refresh-only", "-auto-approve", "-input=false")
     for stack in (env.users_stack, env.platform_stack):
         state = tf(stack, "state", "pull").stdout
-        assert PW1 not in state, f"password found in state of {stack}"
+        assert password not in state, f"password found in state of {stack}"
 
 
 def test_e3_rotation(env):
@@ -53,6 +59,7 @@ def test_e3_rotation(env):
     pg_exec(env.pg_host, env.pg_admin_user, env.pg_admin_password, f"ALTER ROLE e2e_user_a PASSWORD '{escaped}'")
     assert env.app_a.set_password("pg_main", PW2).status_code == 200
     wait_query_ok(env.ws_a, env.warehouse_id, f"SELECT id FROM {catalog_a}.public.e2e_probe LIMIT 1")
+    _assert_password_not_in_state(env, PW2)
 
 
 def test_e4_isolation(env):

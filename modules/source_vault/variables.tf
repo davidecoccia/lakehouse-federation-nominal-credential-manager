@@ -15,6 +15,11 @@ variable "secrets_catalog_name" { type = string }
 variable "platform_sp_object_id" { type = string }
 variable "platform_sp_application_id" { type = string }
 
+variable "deployer_user_name" {
+  description = "Admin applying the platform stack: gets CREATE CONNECTION on the credential, nothing else."
+  type        = string
+}
+
 variable "purge_protection_enabled" {
   type    = bool
   default = true
