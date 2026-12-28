@@ -1,0 +1,93 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "acsEndpoint": { "type": "String" },
+    "senderAddress": { "type": "String" },
+    "appUrl": { "type": "String" },
+    "managedByTag": { "type": "String" }
+  },
+  "triggers": {
+    "manual": { "type": "Request", "kind": "Http", "inputs": { "schema": { "type": "array" } } }
+  },
+  "actions": {
+    "Is_validation": {
+      "type": "If",
+      "runAfter": {},
+      "expression": {
+        "and": [ { "equals": [ "@triggerBody()?[0]?['eventType']", "Microsoft.EventGrid.SubscriptionValidationEvent" ] } ]
+      },
+      "actions": {
+        "Validation_response": {
+          "type": "Response",
+          "kind": "Http",
+          "inputs": { "statusCode": 200, "body": { "validationResponse": "@triggerBody()?[0]?['data']?['validationCode']" } }
+        }
+      },
+      "else": {
+        "actions": {
+          "For_each_event": {
+            "type": "Foreach",
+            "foreach": "@triggerBody()",
+            "actions": {
+              "Get_versions": {
+                "type": "Http",
+                "inputs": {
+                  "method": "GET",
+                  "uri": "@{concat('https://', items('For_each_event')?['data']?['VaultName'], '.vault.azure.net/secrets/', items('For_each_event')?['data']?['ObjectName'], '/versions?api-version=7.4')}",
+                  "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
+                }
+              },
+              "Find_version": {
+                "type": "Query",
+                "runAfter": { "Get_versions": [ "Succeeded" ] },
+                "inputs": {
+                  "from": "@body('Get_versions')?['value']",
+                  "where": "@endsWith(item()?['id'], concat('/', items('For_each_event')?['data']?['Version']))"
+                }
+              },
+              "Should_notify": {
+                "type": "If",
+                "runAfter": { "Find_version": [ "Succeeded" ] },
+                "expression": {
+                  "and": [
+                    { "greater": [ "@length(body('Find_version'))", 0 ] },
+                    { "equals": [ "@first(body('Find_version'))?['tags']?['status']", "active" ] },
+                    { "equals": [ "@first(body('Find_version'))?['tags']?['managed-by']", "@parameters('managedByTag')" ] }
+                  ]
+                },
+                "actions": {
+                  "Send_email": {
+                    "type": "Http",
+                    "inputs": {
+                      "method": "POST",
+                      "uri": "@{concat(parameters('acsEndpoint'), '/emails:send?api-version=2023-03-31')}",
+                      "headers": { "Content-Type": "application/json" },
+                      "body": {
+                        "senderAddress": "@parameters('senderAddress')",
+                        "recipients": { "to": [ { "address": "@{first(body('Find_version'))?['tags']?['owner']}" } ] },
+                        "content": {
+                          "subject": "@{if(equals(items('For_each_event')?['eventType'], 'Microsoft.KeyVault.SecretExpired'), 'Your database password has expired', 'Your database password expires soon')}",
+                          "plainText": "@{concat('The password stored for source ', first(body('Find_version'))?['tags']?['source'], ' expires on ', formatDateTime(addSeconds('1970-01-01T00:00:00Z', int(items('For_each_event')?['data']?['EXP'])), 'yyyy-MM-dd'), '. Change it on the database first, then update it here: ', parameters('appUrl'))}"
+                        }
+                      },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "https://communication.azure.com" }
+                    }
+                  }
+                },
+                "else": { "actions": {} }
+              }
+            }
+          },
+          "Ack": {
+            "type": "Response",
+            "kind": "Http",
+            "runAfter": { "For_each_event": [ "Succeeded" ] },
+            "inputs": { "statusCode": 200 }
+          }
+        }
+      }
+    }
+  },
+  "outputs": {}
+}
