@@ -1,7 +1,7 @@
 # Nominal Credential Manager for Lakehouse Federation — Design
 
 - **Date:** 2026-12-28
-- **Status:** Draft, awaiting review
+- **Status:** Approved (group source updated 2026-12-28: Databricks synced group instead of Microsoft Graph)
 - **Audience:** public repository; customers deploy it in their own Azure + Azure Databricks environment
 
 ## 1. Goal
@@ -49,7 +49,8 @@ secondary: the self-service app may set any user's secret, but must never be abl
 - **Mapping:** `config/user_mapping.yaml`, per source: `databricks_username → db_username`. Maintained by the
   platform team. The DB username is never chosen by the end user.
 
-A user gets a unit for a source if and only if they are **in the Entra group** *and* **have a mapping entry** for
+A user gets a unit for a source if and only if they are **in the users group** (an Entra group synced to the
+Databricks account) *and* **have a mapping entry** for
 that source. Users matching only one condition are skipped and reported in Terraform outputs
 (`unmapped_users`, `mapped_but_not_in_group`).
 
@@ -91,7 +92,9 @@ Shared:
 
 ### 3.2 Users stack (applied on every group / mapping change, running as the platform SP)
 
-Reads the Entra group members (`azuread`), `config/sources.yaml` and `config/user_mapping.yaml`, computes the set
+Reads the members of the users group from the **Databricks account group** synced from Entra (SCIM provisioning
+or automatic identity management), through the `databricks` provider — no Microsoft Graph permission is needed —
+plus `config/sources.yaml` and `config/user_mapping.yaml`, computes the set
 of units, and instantiates `modules/user_unit` per unit. Writes the **units manifest** (Section 4.3).
 
 The two stacks do not share state; they are linked through `config/` and data-source lookups by name.
@@ -102,8 +105,8 @@ The two stacks do not share state; they are linked through `config/` and data-so
 
 | Identity | Allowed | Not allowed |
 |---|---|---|
-| Admin (platform stack) | Azure role assignments on the resource group; Databricks account + metastore admin; grant Graph read to platform SP | Not used day to day |
-| **Platform SP** (users stack) | Owner of secret schemas, connections, catalogs; `CREATE CONNECTION`, `CREATE CATALOG` on the metastore; **Key Vault Secrets Officer** on each vault (create placeholders, delete on offboarding; Terraform refresh needs get); Graph read of group members | Use its credential for anything but Terraform runs |
+| Admin (platform stack) | Azure role assignments on the resource group; Databricks account + metastore admin; create Entra app registrations | Not used day to day |
+| **Platform SP** (users stack) | Owner of secret schemas, connections, catalogs; `CREATE CONNECTION`, `CREATE CATALOG` on the metastore; **Key Vault Secrets Officer** on each vault (create placeholders, delete on offboarding; Terraform refresh needs get); reads group members through the Databricks workspace API | Use its credential for anything but Terraform runs |
 | Access Connector MI (service credential) | Key Vault get/list (UC runtime reads) | Any write |
 | **Writer SP** (Credential App) | Custom Key Vault role: `secrets/setSecret/action` + `secrets/readMetadata/action` on the vaults | get (value), list, delete |
 | Logic App MI | Custom Key Vault role: `secrets/readMetadata/action`; send email via ACS | Read values |
@@ -237,7 +240,8 @@ CI (GitHub Actions) runs only the static checks and unit tests; it never deploys
 - Azure Databricks Premium workspace with Unity Catalog; Unity Catalog secrets with Key Vault backing, Databricks
   Apps and the Lakehouse Federation connector for each source available in the region (Teradata: DBR 16.1+ or
   pro/serverless SQL warehouse, TD2 authentication only).
-- The Entra group synced to the Databricks account.
+- The Entra group synced to the Databricks account (SCIM or automatic identity management) and assigned to the
+  workspace. Group membership is read from Databricks, so changes in Entra reach the users stack after the sync.
 - Log Analytics workspace with Microsoft Sentinel enabled.
 - Tools: Terraform ≥ 1.11 (write-only arguments, ephemeral resources); providers `azurerm` ≥ 4.x with `value_wo`, `azuread`, `databricks` (with `secret_storage` on schemas), `random`; Databricks CLI; Python 3.11.
 - Admin rights for the platform stack (see Section 4.1).

@@ -1695,7 +1695,7 @@ variable "databricks_host" { type = string }
 variable "databricks_workspace_resource_id" { type = string }
 variable "log_analytics_workspace_id" { type = string }
 variable "users_group_display_name" {
-  description = "Entra group (synced to the Databricks account) whose members get user units."
+  description = "Databricks account group (synced from Entra, assigned to the workspace) whose members get user units."
   type        = string
 }
 
@@ -1750,12 +1750,6 @@ variable "notifier_custom_domain" {
 data "azurerm_client_config" "current" {}
 data "azurerm_resource_group" "this" { name = var.resource_group_name }
 data "databricks_current_metastore" "this" {}
-data "azuread_group" "users" { display_name = var.users_group_display_name }
-data "azuread_application_published_app_ids" "well_known" {}
-
-data "azuread_service_principal" "msgraph" {
-  client_id = data.azuread_application_published_app_ids.well_known.result["MicrosoftGraph"]
-}
 
 locals {
   sources = yamldecode(file(var.sources_file)).sources
@@ -1777,13 +1771,6 @@ resource "azuread_application_federated_identity_credential" "platform" {
   issuer         = each.value.issuer
   subject        = each.value.subject
   audiences      = ["api://AzureADTokenExchange"]
-}
-
-resource "azuread_app_role_assignment" "platform_graph" {
-  for_each            = toset(["GroupMember.Read.All", "User.Read.All"])
-  app_role_id         = data.azuread_service_principal.msgraph.app_role_ids[each.value]
-  principal_object_id = azuread_service_principal.platform.object_id
-  resource_object_id  = data.azuread_service_principal.msgraph.object_id
 }
 
 resource "databricks_service_principal" "platform" {
@@ -2094,7 +2081,7 @@ output "connection_name" { value = databricks_connection.this.name }
 
 ```yaml
 # Copy to config/user_mapping.yaml. Per source: Databricks username (Entra UPN) => DB username.
-# Users get a unit only if they are ALSO members of the Entra group.
+# Users get a unit only if they are ALSO members of the Databricks group (synced from Entra).
 user_mapping:
   oracle_dwh:
     mario.rossi@contoso.com: U123456
@@ -2110,7 +2097,6 @@ terraform {
   required_version = ">= 1.11"
   required_providers {
     azurerm    = { source = "hashicorp/azurerm", version = ">= 4.40, < 5.0" }
-    azuread    = { source = "hashicorp/azuread", version = "~> 3.0" }
     databricks = { source = "databricks/databricks", version = ">= 1.144" }
     random     = { source = "hashicorp/random", version = "~> 3.7" }
   }
@@ -2127,8 +2113,6 @@ provider "azurerm" {
   }
 }
 
-provider "azuread" {}
-
 provider "databricks" {
   host = var.databricks_host
 }
@@ -2140,7 +2124,15 @@ provider "databricks" {
 variable "subscription_id" { type = string }
 variable "resource_group_name" { type = string }
 variable "databricks_host" { type = string }
-variable "users_group_display_name" { type = string }
+variable "users_group_display_name" {
+  description = "Databricks account group (synced from Entra, assigned to the workspace)."
+  type        = string
+}
+variable "include_service_principals" {
+  description = "Also give units to service principals in the group (keyed by application ID). Off by default."
+  type        = bool
+  default     = false
+}
 variable "secrets_catalog_name" { type = string }
 variable "manifest_volume_path" { type = string }
 
@@ -2178,13 +2170,21 @@ locals {
   mapping = yamldecode(file(var.user_mapping_file)).user_mapping
 }
 
-data "azuread_group" "users" {
+# Group membership comes from the Databricks account group (synced from Entra by SCIM or automatic identity
+# management): no Microsoft Graph permission is needed. recursive = true flattens nested groups.
+data "databricks_group" "users" {
   display_name = var.users_group_display_name
+  recursive    = true
 }
 
-data "azuread_users" "members" {
-  object_ids     = data.azuread_group.users.members
-  ignore_missing = true
+data "databricks_user" "member" {
+  for_each = toset(data.databricks_group.users.users)
+  user_id  = each.value
+}
+
+data "databricks_service_principal" "member" {
+  for_each = var.include_service_principals ? toset(data.databricks_group.users.service_principals) : toset([])
+  sp_id    = each.value
 }
 
 data "azurerm_key_vault" "source" {
@@ -2196,7 +2196,10 @@ data "azurerm_key_vault" "source" {
 module "selection" {
   source          = "../../modules/unit_selection"
   source_names    = keys(local.sources)
-  group_usernames = data.azuread_users.members.user_principal_names
+  group_usernames = concat(
+    [for u in data.databricks_user.member : u.user_name],
+    [for sp in data.databricks_service_principal.member : sp.application_id],
+  )
   user_mapping    = local.mapping
   object_prefix   = var.object_prefix
 }
@@ -2842,7 +2845,8 @@ jobs:
   - Users must query from **serverless or standard access mode** compute (dedicated compute requires owning the
     connection).
   - Admin running `stacks/platform`: Owner (or User Access Administrator + Contributor) on the resource group,
-    Privileged Role Administrator (to grant Graph app roles), Databricks account admin + metastore admin.
+    Entra rights to create app registrations, Databricks account admin + metastore admin. No Microsoft Graph
+    permission is needed: group membership is read from the Databricks account group.
 
 - [ ] **Step 4: `docs/deployment.md`** — numbered steps:
   1. Copy `config/*.example.yaml` to `config/*.yaml` and edit.
