@@ -47,3 +47,7 @@ Credential App may set any user's secret, but can never read one.
 The app identifies the caller from the `X-Forwarded-Email` header set by the Databricks Apps proxy after
 workspace SSO (configurable: `X-Forwarded-Preferred-Username`). A caller whose header does not match a username in
 the units manifest sees no sources and can write nothing. Requests without the header are rejected.
+
+**Sign out** in the app links to the proxy's `/.auth/sign_out`, which clears only the app's session cookie. A user
+still signed in to the workspace is signed back in on the next visit without a prompt; to end access on a shared
+machine, sign out of both the app and the workspace.

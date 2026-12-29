@@ -3,6 +3,7 @@ TITLE = "Database credentials"
 INTRO = ("Change your password on the database first, then enter the same password here. "
          "It is stored in Azure Key Vault and nobody can read it back, including you.")
 NO_UNITS = "You have no database sources assigned. Contact the platform team."
+SIGN_OUT = "Sign out"
 CATALOG = "Catalog"
 NEW_PASSWORD = "New password"
 REPEAT_PASSWORD = "Repeat password"

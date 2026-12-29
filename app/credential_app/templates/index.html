@@ -16,6 +16,8 @@
       {{ s.APP_NAME }}
     </span>
     <span class="user"><span class="avatar" aria-hidden="true">{{ user[:1] }}</span>{{ user }}</span>
+    {# Handled by the Databricks Apps proxy: clears the app session cookie only. #}
+    <a class="btn-text" href="/.auth/sign_out">{{ s.SIGN_OUT }}</a>
   </header>
   <main>
     <h1>{{ s.TITLE }}</h1>
