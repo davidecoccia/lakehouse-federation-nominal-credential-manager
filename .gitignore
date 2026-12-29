@@ -14,3 +14,4 @@ __pycache__/
 config/sources.yaml
 config/user_mapping.yaml
 tests/e2e/config/
+.DS_Store
