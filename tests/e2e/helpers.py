@@ -61,13 +61,18 @@ def wait_query_ok(ws: WorkspaceClient, warehouse_id: str, statement: str, timeou
         time.sleep(20)
 
 
-def az(*args: str) -> object:
-    out = subprocess.run(["az", *args, "-o", "json"], check=True, capture_output=True, text=True).stdout
+def az(*args: str, env: dict[str, str] | None = None) -> object:
+    out = subprocess.run(["az", *args, "-o", "json"], check=True, capture_output=True, text=True, env=env).stdout
     return json.loads(out) if out.strip() else None
 
 
+def az_kv(*args: str) -> object:
+    """Key Vault data-plane calls run as the stacks' operator (the platform SP), which holds Secrets Officer."""
+    return az("keyvault", "secret", *args, env=_stack_env())
+
+
 def latest_version(vault: str, secret: str) -> dict:
-    versions = az("keyvault", "secret", "list-versions", "--vault-name", vault, "--name", secret)
+    versions = az_kv("list-versions", "--vault-name", vault, "--name", secret)
     return max(versions, key=lambda v: v["attributes"]["created"])
 
 

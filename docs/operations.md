@@ -11,9 +11,22 @@
 
 1. Change the password **on the source database first**, the usual way.
 2. Open the Credential App, enter the same password twice, save.
-3. The connection uses the new value on its next credential refresh. No Terraform run is needed.
+3. Compute that starts after the change uses the new value; see the next section for compute that is already
+   running. No Terraform run is needed.
 
 Users receive an email 30 days before the password stored in Key Vault expires, and again at expiry.
+
+## Password changes and running compute
+
+Compute caches the password Unity Catalog gave it for a connection. A SQL warehouse or cluster that queried a
+user's catalog before a password change keeps the old password and gets `FAILED_JDBC.CONNECTION` until it
+restarts. In the end-to-end tests on a serverless SQL warehouse the old password was still in use after more than
+30 minutes. Neither an unchanged connection update by its owner nor waiting cleared it; a warehouse restart did.
+
+- SQL warehouses: restart the warehouse, or wait until it auto-stops. Keep auto-stop short on warehouses used for
+  federated queries. (Verified in the end-to-end tests.)
+- Clusters and serverless notebooks: restart the cluster or start a new session. (Expected from the same caching,
+  not covered by the tests.)
 
 ## Offboarding
 

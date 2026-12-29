@@ -13,6 +13,8 @@ does not harden the workspace.
   pro/serverless SQL warehouse, TD2 authentication only).
 - The Entra group synced to the Databricks account (SCIM or automatic identity management) and assigned to the
   workspace. Group membership is read from Databricks, so changes in Entra reach the users stack after the sync.
+- End users are not metastore admins. A metastore admin can see every user's catalog and grant themselves access to
+  it. Check the metastore owner: if it is a broad group such as `account users`, every user is a metastore admin.
 - Log Analytics workspace with Microsoft Sentinel enabled.
 - Tools: Terraform ≥ 1.11; providers `azurerm` 4.x, `azuread`, `databricks` (with `secret_storage` on schemas),
   `time`; Azure CLI and bash on the machine that runs `stacks/users`; Databricks CLI; Python 3.11.

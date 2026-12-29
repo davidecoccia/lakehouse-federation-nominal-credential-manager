@@ -6,24 +6,31 @@ import yaml
 from databricks.sdk.errors import DatabricksError
 from databricks.sdk.service.sql import StatementState
 
-from helpers import az, latest_version, names_for, pg_exec, sql, tf, wait_query_ok
+from helpers import az, az_kv, latest_version, names_for, pg_exec, sql, tf, wait_query_ok
 
 PW1 = "E2e-first#2026"
 PW2 = "Rot ä#2026! "  # space + non-ASCII + trailing space: must be stored exactly as typed
 
 
-def _catalog(env, user, source):
-    return names_for(user, source)[1]
-
-
 def test_e1_onboarding(env):
     secret_a, catalog_a = names_for(env.user_a, "pg_main")
     assert latest_version(env.vaults["pg_main"], secret_a)["tags"]["status"] == "placeholder"
-    page_a = env.app_a.page()
+    deadline = time.time() + 120  # the app caches the manifest for 60 s after a users-stack apply
+    while "PG main" not in (page_a := env.app_a.page()) and time.time() < deadline:
+        time.sleep(10)
     assert "PG main" in page_a and "PG extra" in page_a and catalog_a in page_a  # header == username
     assert "PG extra" not in env.app_b.page()
-    names = [c.name for c in env.ws_a.catalogs.list()]
-    assert catalog_a in names and _catalog(env, env.user_b, "pg_main") not in names
+    assert catalog_a in [c.name for c in env.ws_a.catalogs.list()]
+    # Isolation is checked on effective privileges, not on catalog listing: a metastore admin lists every catalog,
+    # and in a sandbox whose metastore is owned by `account users` every test identity is one.
+    assert _effective(env, catalog_a, env.user_a) >= {"USE_CATALOG", "USE_SCHEMA", "SELECT"}
+    assert _effective(env, catalog_a, env.user_b) == set()
+
+
+def _effective(env, catalog: str, principal: str) -> set[str]:
+    resp = env.ws_admin.api_client.do("GET", f"/api/2.1/unity-catalog/effective-permissions/catalog/{catalog}",
+                                      query={"principal": principal})
+    return {p["privilege"] for a in resp.get("privilege_assignments", []) for p in a.get("privileges", [])}
 
 
 def test_e2_first_password(env):
@@ -58,16 +65,19 @@ def test_e3_rotation(env):
     escaped = PW2.replace("'", "''")
     pg_exec(env.pg_host, env.pg_admin_user, env.pg_admin_password, f"ALTER ROLE e2e_user_a PASSWORD '{escaped}'")
     assert env.app_a.set_password("pg_main", PW2).status_code == 200
+    # The warehouse cached PW1 in E2 and keeps it until restart (docs/operations.md, running compute).
+    env.ws_admin.warehouses.stop_and_wait(env.warehouse_id)
+    env.ws_admin.warehouses.start_and_wait(env.warehouse_id)
     wait_query_ok(env.ws_a, env.warehouse_id, f"SELECT id FROM {catalog_a}.public.e2e_probe LIMIT 1")
     _assert_password_not_in_state(env, PW2)
 
 
 def test_e4_isolation(env):
     secret_a_extra, _ = names_for(env.user_a, "pg_extra")
-    before = len(az("keyvault", "secret", "list-versions", "--vault-name", env.vaults["pg_extra"],
+    before = len(az_kv("list-versions", "--vault-name", env.vaults["pg_extra"],
                     "--name", secret_a_extra))
     assert env.app_b.set_password("pg_extra", "whatever-1").status_code == 404
-    after = len(az("keyvault", "secret", "list-versions", "--vault-name", env.vaults["pg_extra"],
+    after = len(az_kv("list-versions", "--vault-name", env.vaults["pg_extra"],
                    "--name", secret_a_extra))
     assert after == before
 
@@ -104,7 +114,7 @@ def test_e5_expiry_notification(env):
     placeholder = latest_version(env.vaults["pg_main"], secret_b)
     assert placeholder["tags"]["status"] == "placeholder"
     expires = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    az("keyvault", "secret", "set-attributes", "--id", placeholder["id"], "--expires", expires)
+    az_kv("set-attributes", "--id", placeholder["id"], "--expires", expires)
 
     deadline = time.time() + 3600
     sent, skipped = False, False
@@ -136,7 +146,7 @@ def test_e6_offboarding_and_reonboarding(env):
 
         assert catalog_a not in [c.name for c in env.ws_admin.catalogs.list()]
         assert catalog_a not in [c.name for c in env.ws_admin.connections.list()]
-        deleted = az("keyvault", "secret", "list-deleted", "--vault-name", env.vaults["pg_main"])
+        deleted = az_kv("list-deleted", "--vault-name", env.vaults["pg_main"])
         assert any(d["name"] == secret_a for d in deleted)
         time.sleep(70)  # manifest cache TTL in the app is 60 s
         assert "PG main" not in env.app_a.page()
