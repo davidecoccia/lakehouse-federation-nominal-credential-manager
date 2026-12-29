@@ -34,5 +34,8 @@ Read [prerequisites.md](prerequisites.md) first.
 5. **Schedule.** Run the users stack in CI on a schedule (for example hourly) or after each group or mapping
    change. Group membership is read from the Databricks account group, so Entra changes are picked up after the
    identity sync.
-6. **Optional custom sender domain.** Set `notifier_custom_domain` in the platform stack, apply, then complete the
-   DNS verification of the domain in the Azure Communication Services portal.
+6. **Custom sender domain (recommended for production).** By default the welcome email comes from an
+   Azure-managed domain (`DoNotReply@<id>.azurecomm.net`), which mail filters often treat as spam: in the
+   end-to-end tests every email landed in the recipient's spam folder. Set `notifier_custom_domain` in the platform
+   stack, apply, then complete the domain verification (SPF and DKIM records) in the Azure Communication Services
+   portal, and ask your mail team to allow the sender.
