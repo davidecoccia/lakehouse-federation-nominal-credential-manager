@@ -2,30 +2,71 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>{{ s.TITLE }}</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
-    .msg { padding: .6rem; background: #e6f4ea; } .err { padding: .6rem; background: #fce8e6; }
-    fieldset { margin: 1rem 0; } label { display: block; margin: .4rem 0; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ s.TITLE }} · {{ s.APP_NAME }}</title>
+  <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <h1>{{ s.TITLE }}</h1>
-  <p>{{ s.INTRO }}</p>
-  {% if message %}<p class="msg">{{ message }}</p>{% endif %}
-  {% if error %}<p class="err">{{ error }}</p>{% endif %}
-  {% if not rows %}<p>{{ s.NO_UNITS }}</p>{% endif %}
-  {% for row in rows %}
-  <form method="post" action="/sources/{{ row.source }}/password" autocomplete="off">
-    <fieldset>
-      <legend>{{ row.display_name }} — <code>{{ row.catalog }}</code></legend>
-      <p>{{ row.status }}</p>
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>New password <input type="password" name="password" maxlength="{{ max_len }}" required></label>
-      <label>Repeat password <input type="password" name="confirm" maxlength="{{ max_len }}" required></label>
-      <button type="submit">Save</button>
-    </fieldset>
-  </form>
-  {% endfor %}
+  <header class="topbar">
+    <span class="brand">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18.5 4.5l2 2"/>
+      </svg>
+      {{ s.APP_NAME }}
+    </span>
+    <span class="user"><span class="avatar" aria-hidden="true">{{ user[:1] }}</span>{{ user }}</span>
+  </header>
+  <main>
+    <h1>{{ s.TITLE }}</h1>
+    <p class="description">{{ s.INTRO }}</p>
+
+    {% if message %}
+    <div class="alert alert-success" role="status">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0Zm3.5 5.1L7 9.6 4.5 7.1 3.4 8.2 7 11.8l5.6-5.6-1.1-1.1Z"/>
+      </svg>
+      <span>{{ message }}</span>
+    </div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-error" role="alert">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0Zm-.8 4v5h1.6V4H7.2Zm0 6.4V12h1.6v-1.6H7.2Z"/>
+      </svg>
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    {% if not rows %}
+    <section class="card"><p class="empty">{{ s.NO_UNITS }}</p></section>
+    {% endif %}
+    {% for row in rows %}
+    <section class="card" aria-labelledby="title-{{ row.source }}">
+      <div class="card-header">
+        <h2 class="card-title" id="title-{{ row.source }}">{{ row.display_name }}</h2>
+        <span class="tag tag-code" title="{{ s.CATALOG }}">{{ row.catalog }}</span>
+        <span class="tag tag-{{ row.status.kind }}">{{ row.status.text }}</span>
+      </div>
+      <form class="card-body" method="post" action="/sources/{{ row.source }}/password" autocomplete="off">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="fields">
+          <div>
+            <label for="pw-{{ row.source }}">{{ s.NEW_PASSWORD }}</label>
+            <input type="password" id="pw-{{ row.source }}" name="password" maxlength="{{ max_len }}"
+                   autocomplete="new-password" required>
+          </div>
+          <div>
+            <label for="confirm-{{ row.source }}">{{ s.REPEAT_PASSWORD }}</label>
+            <input type="password" id="confirm-{{ row.source }}" name="confirm" maxlength="{{ max_len }}"
+                   autocomplete="new-password" required>
+          </div>
+        </div>
+        <p class="hint">{{ s.LENGTH_HINT.format(max=max_len) }}</p>
+        <div class="actions"><button type="submit" class="btn-primary">{{ s.SAVE }}</button></div>
+      </form>
+    </section>
+    {% endfor %}
+  </main>
 </body>
 </html>

@@ -172,7 +172,8 @@ Its credential must be protected (prefer OIDC federation from CI; no human use).
   secret later.)
 - **Endpoints:**
   - `GET /` — reads the manifest, shows only the caller's sources with status from metadata
-    (`not set yet` / `set on <date>`). No units → message pointing to the platform team.
+    (`Not set` / `Set on <date>` / `Status unavailable`). No units → message pointing to the platform team.
+    Server-rendered, no JavaScript, styled with the Databricks design system's light-theme values.
   - `POST /sources/{source}/password` — CSRF check; source must be in the caller's manifest entry (otherwise 404,
     so sources are not enumerable); password entered twice, non-empty, ≤ max length; then `setSecret` on the
     caller's secret name with tags. The password is never echoed, logged or stored.

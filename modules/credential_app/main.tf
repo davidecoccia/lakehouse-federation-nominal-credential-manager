@@ -6,6 +6,7 @@ locals {
   app_files = setunion(
     fileset(var.app_source_dir, "credential_app/*.py"),
     fileset(var.app_source_dir, "credential_app/templates/*.html"),
+    fileset(var.app_source_dir, "credential_app/static/*.css"),
     toset(["app.yaml", "requirements.txt"]),
   )
   app_config = {
@@ -52,7 +53,7 @@ resource "databricks_secret" "writer" {
 }
 
 resource "databricks_directory" "app" {
-  for_each = toset(["", "/credential_app", "/credential_app/templates"])
+  for_each = toset(["", "/credential_app", "/credential_app/templates", "/credential_app/static"])
   path     = "${local.app_path}${each.value}"
 }
 

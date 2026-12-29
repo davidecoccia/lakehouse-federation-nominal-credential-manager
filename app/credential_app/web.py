@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import strings
@@ -18,10 +19,12 @@ CSRF_COOKIE = "ncm_csrf"
 MANAGED_BY = "nominal-credential-manager"
 audit_log = logging.getLogger("credential_app.audit")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app(config: AppConfig, manifest: ManifestStore, vault: VaultWriter) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     recent_writes: dict[str, deque[float]] = defaultdict(deque)
 
     def current_user(request: Request) -> str | None:
@@ -44,15 +47,16 @@ def create_app(config: AppConfig, manifest: ManifestStore, vault: VaultWriter) -
         audit_log.info(json.dumps({"event": "set_password", "user": user, "source": source,
                                    "secret_name": secret_name, "result": result}))
 
-    def status_text(source_uri: str, secret_name: str) -> str:
+    def status(source_uri: str, secret_name: str) -> dict[str, str]:
+        """Tag for the source card: kind picks the colour (positive, neutral, warning)."""
         try:
             meta = vault.latest_metadata(source_uri, secret_name)
         except (VaultPermissionError, VaultUnavailableError):
-            return strings.STATUS_UNKNOWN
+            return {"kind": "warning", "text": strings.STATUS_UNKNOWN}
         if meta is None or meta.status != "active":
-            return strings.NOT_SET
-        fmt = lambda d: d.date().isoformat() if d else "-"
-        return strings.SET_ON.format(updated=fmt(meta.updated_on))
+            return {"kind": "neutral", "text": strings.NOT_SET}
+        updated = meta.updated_on.date().isoformat() if meta.updated_on else "-"
+        return {"kind": "positive", "text": strings.SET_ON.format(updated=updated)}
 
     def render(request: Request, user: str, status_code: int = 200,
                message: str | None = None, error: str | None = None):
@@ -62,11 +66,11 @@ def create_app(config: AppConfig, manifest: ManifestStore, vault: VaultWriter) -
             if src is None:
                 continue
             rows.append({"source": unit.source, "display_name": src.display_name, "catalog": unit.catalog,
-                         "status": status_text(src.vault_uri, unit.secret_name)})
+                         "status": status(src.vault_uri, unit.secret_name)})
         token = request.cookies.get(CSRF_COOKIE) or pysecrets.token_urlsafe(32)
         response = templates.TemplateResponse(
             request, "index.html",
-            {"s": strings, "rows": rows, "csrf": token, "max_len": config.max_password_length,
+            {"s": strings, "user": user, "rows": rows, "csrf": token, "max_len": config.max_password_length,
              "message": message, "error": error},
             status_code=status_code)
         response.set_cookie(CSRF_COOKIE, token, httponly=True, secure=True, samesite="strict")
