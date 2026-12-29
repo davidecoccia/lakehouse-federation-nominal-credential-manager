@@ -8,7 +8,6 @@ dependencies = ["pytest>=8", "httpx>=0.27", "databricks-sdk>=0.40", "psycopg[bin
 package = false
 
 [tool.pytest.ini_options]
-markers = ["slow: waits for Key Vault expiry events (up to 60 minutes)"]
 
 [tool.ruff]
 line-length = 120

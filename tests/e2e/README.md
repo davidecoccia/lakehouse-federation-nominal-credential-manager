@@ -42,12 +42,11 @@ operator IP and the region's Databricks serverless **outbound** prefixes, taken 
 - Databricks CLI profiles for A, B and an admin. User B's profile uses `client_id` / `client_secret` (sandbox
   outputs `user_b_application_id`, `user_b_secret`). Put them in a config file under `tests/e2e/config/` and
   export `DATABRICKS_CONFIG_FILE` to keep them out of `~/.databrickscfg`.
-- The operator's `az login` identity needs Key Vault Secrets Officer on the e2e vaults and Reader on the resource
-  group (the suite reads secret metadata, sets an expiry and reads Logic App runs).
-- The users-stack commands run by E2 and E6 run as the platform SP: put its `ARM_*` / `DATABRICKS_*` variables and
-  an `AZURE_CONFIG_DIR` (a separate Azure CLI profile logged in as the platform SP with
-  `az login --service-principal`) in a `KEY=VALUE` file under `tests/e2e/config/`, and export `E2E_STACK_ENV_FILE`
-  with its path. The suite's own `az` calls keep using the operator's default Azure CLI profile.
+- The operator's `az login` identity needs Reader on the resource group (the suite reads Logic App runs).
+- The users-stack commands (E2, E5) and the suite's Key Vault calls run as the platform SP: put its `ARM_*` /
+  `DATABRICKS_*` variables and an `AZURE_CONFIG_DIR` (a separate Azure CLI profile logged in as the platform SP
+  with `az login --service-principal`) in a `KEY=VALUE` file under `tests/e2e/config/`, and export
+  `E2E_STACK_ENV_FILE` with its path. Other `az` calls use the operator's default Azure CLI profile.
 
 ## 5. Run
 
@@ -56,8 +55,7 @@ operator IP and the region's Databricks serverless **outbound** prefixes, taken 
     export E2E_MAPPING_FILE=$PWD/tests/e2e/config/user_mapping.yaml E2E_RESOURCE_GROUP=...
     export E2E_PG_HOST=$(terraform -chdir=tests/e2e/fixture output -raw host) E2E_PG_ADMIN_USER=e2eadmin
     export E2E_PG_ADMIN_PASSWORD=$(terraform -chdir=tests/e2e/fixture output -raw admin_password)
-    cd tests/e2e && uv run --python 3.11 pytest -v test_e2e.py                 # all, including slow E5
-    cd tests/e2e && uv run --python 3.11 pytest -v -m "not slow" test_e2e.py
+    cd tests/e2e && uv run --python 3.11 pytest -v test_e2e.py
 
 Scenarios share state and must run in file order.
 

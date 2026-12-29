@@ -3,8 +3,6 @@ import logging
 import secrets as pysecrets
 import time
 from collections import defaultdict, deque
-from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
@@ -22,8 +20,7 @@ audit_log = logging.getLogger("credential_app.audit")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
-def create_app(config: AppConfig, manifest: ManifestStore, vault: VaultWriter,
-               now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> FastAPI:
+def create_app(config: AppConfig, manifest: ManifestStore, vault: VaultWriter) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     recent_writes: dict[str, deque[float]] = defaultdict(deque)
 
@@ -55,7 +52,7 @@ def create_app(config: AppConfig, manifest: ManifestStore, vault: VaultWriter,
         if meta is None or meta.status != "active":
             return strings.NOT_SET
         fmt = lambda d: d.date().isoformat() if d else "-"
-        return strings.SET_ON.format(updated=fmt(meta.updated_on), expires=fmt(meta.expires_on))
+        return strings.SET_ON.format(updated=fmt(meta.updated_on))
 
     def render(request: Request, user: str, status_code: int = 200,
                message: str | None = None, error: str | None = None):
@@ -111,10 +108,9 @@ def create_app(config: AppConfig, manifest: ManifestStore, vault: VaultWriter,
             return render(request, user, 400, error=strings.INVALID_LENGTH.format(max=config.max_password_length))
         if rate_limited(user):
             return render(request, user, 429, error=strings.RATE_LIMITED)
-        expires = now() + timedelta(days=src.password_lifetime_days)
         tags = {"owner": user, "source": source, "status": "active", "managed-by": MANAGED_BY}
         try:
-            vault.set_password(src.vault_uri, unit.secret_name, password, expires, tags)
+            vault.set_password(src.vault_uri, unit.secret_name, password, tags)
         except VaultPermissionError:
             audit(user, source, unit.secret_name, "denied")
             return render(request, user, 502, error=strings.CONFIG_PROBLEM)
@@ -122,7 +118,6 @@ def create_app(config: AppConfig, manifest: ManifestStore, vault: VaultWriter,
             audit(user, source, unit.secret_name, "unavailable")
             return render(request, user, 503, error=strings.UNAVAILABLE)
         audit(user, source, unit.secret_name, "ok")
-        return render(request, user, 200, message=strings.SAVED.format(
-            source=src.display_name, expires=expires.date().isoformat()))
+        return render(request, user, 200, message=strings.SAVED.format(source=src.display_name))
 
     return app

@@ -26,9 +26,9 @@ does not harden the workspace.
 - Unity Catalog must reach each vault (serverless NCC private endpoint, or whatever Key Vault firewall settings
   your network policy allows).
 - The Credential App (serverless) must reach each vault to set secrets.
-- The expiry notifier's Logic App (Consumption) reads secret metadata over the vault data plane. Consumption
+- The notifier's Logic App (Consumption) reads secret metadata over the vault data plane. Consumption
   Logic Apps are not a Key Vault trusted service and cannot use private endpoints, so with the default
-  `key_vault_network = { default_action = "Deny" }` reminders fail with 403. Allow the Logic App's outbound IP
+  `key_vault_network = { default_action = "Deny" }` welcome emails fail with 403. Allow the Logic App's outbound IP
   addresses for your region in `key_vault_network.ip_rules`, or replace the Logic App with one that has network
   access to the vaults (for example Logic App Standard with VNet integration).
 

@@ -1,5 +1,5 @@
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 import yaml
@@ -43,7 +43,6 @@ def test_e2_first_password(env):
     assert env.app_a.set_password("pg_main", PW1).status_code == 200
     latest = latest_version(env.vaults["pg_main"], secret_a)
     assert latest["tags"]["status"] == "active" and latest["tags"]["owner"] == env.user_a
-    assert latest["attributes"]["expires"] is not None
 
     wait_query_ok(env.ws_a, env.warehouse_id, f"SELECT id FROM {catalog_a}.public.e2e_probe LIMIT 1")
 
@@ -107,32 +106,7 @@ def _send_email_status(env, run_name: str) -> str:
     return az("rest", "--method", "get", "--url", url)["properties"]["status"]
 
 
-@pytest.mark.slow
-def test_e5_expiry_notification(env):
-    since = datetime.now(UTC) - timedelta(hours=2)
-    secret_b, _ = names_for(env.user_b, "pg_main")
-    placeholder = latest_version(env.vaults["pg_main"], secret_b)
-    assert placeholder["tags"]["status"] == "placeholder"
-    expires = (datetime.now(UTC) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    az_kv("set-attributes", "--id", placeholder["id"], "--expires", expires)
-
-    deadline = time.time() + 3600
-    sent, skipped = False, False
-    while time.time() < deadline and not (sent and skipped):
-        for run in _runs_since(env, since):
-            if run["properties"]["status"] != "Succeeded":
-                continue
-            status = _send_email_status(env, run["name"])
-            sent = sent or status == "Succeeded"
-            skipped = skipped or status == "Skipped"
-        time.sleep(60)
-    assert sent, "no reminder email was sent for user A's active secret"
-    assert skipped, "the placeholder event did not produce a run with Send_email skipped"
-    failed = [r["name"] for r in _runs_since(env, since) if r["properties"]["status"] == "Failed"]
-    assert failed == []
-
-
-def test_e6_offboarding_and_reonboarding(env):
+def test_e5_offboarding_reonboarding_and_welcome_email(env):
     original = env.mapping_file.read_text()
     secret_a, catalog_a = names_for(env.user_a, "pg_main")
     try:
@@ -152,5 +126,18 @@ def test_e6_offboarding_and_reonboarding(env):
         assert "PG main" not in env.app_a.page()
     finally:
         env.mapping_file.write_text(original)
+        reonboarded = datetime.now(UTC)
         tf(env.users_stack, "apply", "-auto-approve", "-input=false")
     assert latest_version(env.vaults["pg_main"], secret_a)["tags"]["status"] == "placeholder"
+
+    # The new placeholder versions fire SecretNewVersionCreated; the Logic App sends A a welcome email.
+    deadline = time.time() + 900
+    sent = False
+    while time.time() < deadline and not sent:
+        runs = [r for r in _runs_since(env, reonboarded) if r["properties"]["status"] == "Succeeded"]
+        sent = any(_send_email_status(env, r["name"]) == "Succeeded" for r in runs)
+        if not sent:
+            time.sleep(30)
+    assert sent, "no welcome email was sent after re-onboarding"
+    failed = [r["name"] for r in _runs_since(env, reonboarded) if r["properties"]["status"] == "Failed"]
+    assert failed == []

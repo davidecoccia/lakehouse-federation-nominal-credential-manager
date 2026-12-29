@@ -8,7 +8,6 @@ class SourceConfig:
     name: str
     display_name: str
     vault_uri: str
-    password_lifetime_days: int
 
 
 @dataclass(frozen=True)
@@ -27,7 +26,7 @@ def load_config(path: str) -> AppConfig:
     with open(path, encoding="utf-8") as fh:
         raw = json.load(fh)
     sources = {
-        name: SourceConfig(name, s["display_name"], s["vault_uri"], int(s["password_lifetime_days"]))
+        name: SourceConfig(name, s["display_name"], s["vault_uri"])
         for name, s in raw["sources"].items()
     }
     dev_user = os.environ.get("NCM_DEV_USER") if os.environ.get("NCM_DEV_MODE") == "1" else None

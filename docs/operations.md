@@ -5,7 +5,9 @@
 1. Add the person to the users group in Entra (it reaches Databricks through the identity sync).
 2. Add `username: db_username` under each source they need in `config/user_mapping.yaml`.
 3. Apply `stacks/users`. The user gets, per source, a placeholder secret, a connection and a catalog.
-4. Tell the user to open the Credential App (`app_url` platform output) and set their password.
+4. Each new placeholder secret triggers a welcome email to the user with the Credential App link (`app_url`
+   platform output). Users whose username is not an email address (service principals) get no email: send them
+   the link yourself.
 
 ## Password change (end users)
 
@@ -14,7 +16,6 @@
 3. Compute that starts after the change uses the new value; see the next section for compute that is already
    running. No Terraform run is needed.
 
-Users receive an email 30 days before the password stored in Key Vault expires, and again at expiry.
 
 ## Password changes and running compute
 

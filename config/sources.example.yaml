@@ -4,7 +4,6 @@ sources:
     display_name: Oracle DWH
     connection_type: ORACLE
     key_vault_name: kv-ncm-oracle-dwh
-    password_lifetime_days: 90
     connection_options:
       host: oracle-dwh.contoso.internal
       port: "1521"
@@ -14,7 +13,6 @@ sources:
     display_name: Teradata EDW
     connection_type: TERADATA
     key_vault_name: kv-ncm-teradata-edw
-    password_lifetime_days: 90
     connection_options:
       host: teradata-edw.contoso.internal
       port: "1025"

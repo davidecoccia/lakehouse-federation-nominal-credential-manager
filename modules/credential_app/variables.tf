@@ -9,11 +9,10 @@ variable "manifest_path" { type = string }
 variable "manifest_volume_full_name" { type = string }
 
 variable "sources" {
-  description = "source name => {display_name, vault_uri, password_lifetime_days}"
+  description = "source name => {display_name, vault_uri}"
   type = map(object({
-    display_name           = string
-    vault_uri              = string
-    password_lifetime_days = number
+    display_name = string
+    vault_uri    = string
   }))
 }
 

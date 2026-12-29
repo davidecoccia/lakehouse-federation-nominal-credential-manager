@@ -38,8 +38,9 @@ Credential App may set any user's secret, but can never read one.
   is a metastore admin. With those rights they can create a schema backed by an existing Key Vault connection and
   read the imported secrets. Limit who holds these roles, and alert on schema and connection creation in the
   secrets catalog (`system.access.audit`).
-- **Key Vault expiry is informational for reads:** an expired secret still works until the DB password itself
-  expires on the source.
+- **No expiry date in Key Vault:** password expiry is owned by the source or the directory (for example Entra
+  prompting the user). Stored secrets carry no `exp`, so this project never sends reminders on a clock of its own;
+  users update the app after they change the password on the source.
 
 ## Identity of app users
 

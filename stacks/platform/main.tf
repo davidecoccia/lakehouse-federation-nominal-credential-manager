@@ -117,9 +117,8 @@ module "credential_app" {
   manifest_volume_full_name = "${databricks_catalog.secrets.name}.${databricks_schema.admin.name}.${databricks_volume.manifest.name}"
   sources = {
     for name, s in local.sources : name => {
-      display_name           = s.display_name
-      vault_uri              = module.source_vault[name].key_vault_uri
-      password_lifetime_days = s.password_lifetime_days
+      display_name = s.display_name
+      vault_uri    = module.source_vault[name].key_vault_uri
     }
   }
 }
@@ -155,9 +154,9 @@ resource "azurerm_role_assignment" "writer" {
   principal_id       = module.credential_app.writer_sp_object_id
 }
 
-# --- Expiry notifier ---
-module "expiry_notifier" {
-  source = "../../modules/expiry_notifier"
+# --- Notifier: welcome email when a user is onboarded (placeholder secret created) ---
+module "notifier" {
+  source = "../../modules/notifier"
 
   name_prefix         = var.name_prefix
   resource_group_name = var.resource_group_name
@@ -167,11 +166,16 @@ module "expiry_notifier" {
   custom_domain       = var.notifier_custom_domain
 }
 
+moved {
+  from = module.expiry_notifier
+  to   = module.notifier
+}
+
 resource "azurerm_role_assignment" "notifier" {
   for_each           = module.source_vault
   scope              = each.value.key_vault_id
   role_definition_id = azurerm_role_definition.notifier.role_definition_resource_id
-  principal_id       = module.expiry_notifier.logic_app_principal_id
+  principal_id       = module.notifier.logic_app_principal_id
 }
 
 # --- Databricks audit logs to Log Analytics / Sentinel ---

@@ -19,12 +19,10 @@ class VaultUnavailableError(Exception):
 class SecretStatus:
     status: str
     updated_on: datetime | None
-    expires_on: datetime | None
 
 
 class VaultWriter(Protocol):
-    def set_password(self, vault_uri: str, secret_name: str, value: str, expires_on: datetime,
-                     tags: dict[str, str]) -> None: ...
+    def set_password(self, vault_uri: str, secret_name: str, value: str, tags: dict[str, str]) -> None: ...
 
     def latest_metadata(self, vault_uri: str, secret_name: str) -> SecretStatus | None: ...
 
@@ -53,10 +51,10 @@ class AzureVaultWriter:
             self._clients[vault_uri] = SecretClient(vault_url=vault_uri, credential=self._credential, retry_total=1)
         return self._clients[vault_uri]
 
-    def set_password(self, vault_uri, secret_name, value, expires_on, tags):
+    def set_password(self, vault_uri, secret_name, value, tags):
         try:
             self._client(vault_uri).set_secret(
-                secret_name, value, expires_on=expires_on, tags=tags, content_type="password")
+                secret_name, value, tags=tags, content_type="password")
         except HttpResponseError as exc:
             raise _translate(exc) from None
         except AzureError as exc:  # connection errors and timeouts
@@ -78,4 +76,4 @@ class AzureVaultWriter:
             return None
         latest = max(versions, key=lambda p: p.created_on)
         return SecretStatus((latest.tags or {}).get("status", "unknown"),
-                            latest.updated_on or latest.created_on, latest.expires_on)
+                            latest.updated_on or latest.created_on)

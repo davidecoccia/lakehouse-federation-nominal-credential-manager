@@ -52,7 +52,8 @@
                 "expression": {
                   "and": [
                     { "greater": [ "@length(body('Find_version'))", 0 ] },
-                    { "equals": [ "@first(body('Find_version'))?['tags']?['status']", "active" ] },
+                    { "equals": [ "@first(body('Find_version'))?['tags']?['status']", "placeholder" ] },
+                    { "equals": [ "@contains(coalesce(first(body('Find_version'))?['tags']?['owner'], ''), '@')", true ] },
                     { "equals": [ "@first(body('Find_version'))?['tags']?['managed-by']", "@parameters('managedByTag')" ] }
                   ]
                 },
@@ -67,8 +68,8 @@
                         "senderAddress": "@parameters('senderAddress')",
                         "recipients": { "to": [ { "address": "@{first(body('Find_version'))?['tags']?['owner']}" } ] },
                         "content": {
-                          "subject": "@{if(equals(items('For_each_event')?['eventType'], 'Microsoft.KeyVault.SecretExpired'), 'Your database password has expired', 'Your database password expires soon')}",
-                          "plainText": "@{concat('The password stored for source ', first(body('Find_version'))?['tags']?['source'], ' expires on ', formatDateTime(addSeconds('1970-01-01T00:00:00Z', int(items('For_each_event')?['data']?['EXP'])), 'yyyy-MM-dd'), '. Change it on the database first, then update it here: ', parameters('appUrl'))}"
+                          "subject": "Set your database password",
+                          "plainText": "@{concat('You now have a personal Databricks connection to the database source ', first(body('Find_version'))?['tags']?['source'], '. To use it, enter your database password here: ', parameters('appUrl'), '. Whenever you change that password on the database, update it here as well.')}"
                         }
                       },
                       "authentication": { "type": "ManagedServiceIdentity", "audience": "https://communication.azure.com" }

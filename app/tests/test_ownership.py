@@ -11,7 +11,7 @@ class FakeVault:
     def __init__(self):
         self.writes = []
 
-    def set_password(self, vault_uri, secret_name, value, expires_on, tags):
+    def set_password(self, vault_uri, secret_name, value, tags):
         self.writes.append((vault_uri, secret_name, tags["owner"]))
 
     def latest_metadata(self, vault_uri, secret_name):
@@ -21,8 +21,8 @@ class FakeVault:
 def test_caller_cannot_write_a_source_outside_their_manifest():
     config = AppConfig(
         sources={
-            "pg_main": SourceConfig("pg_main", "PG main", "https://kv-main.vault.azure.net/", 90),
-            "pg_extra": SourceConfig("pg_extra", "PG extra", "https://kv-extra.vault.azure.net/", 90),
+            "pg_main": SourceConfig("pg_main", "PG main", "https://kv-main.vault.azure.net/"),
+            "pg_extra": SourceConfig("pg_extra", "PG extra", "https://kv-extra.vault.azure.net/"),
         },
         manifest_path="unused",
     )

@@ -15,7 +15,8 @@ sessions and audit on the source database stay per person, while:
 - **nobody** can read a password from Databricks — not the user, not other users;
 - the user updates their own password through a small self-service page, the way they do today in their
   previous tool's identity manager;
-- the user is reminded by email before the password expires;
+- the user gets an email with the app link when onboarded (no expiry reminders: password expiry is owned by
+  the source or the directory, see §10);
 - per-user objects are created and removed automatically with Terraform.
 
 **Security priority (agreed):** the critical control is *who can read a password*. Who can *set* a password is
@@ -29,7 +30,7 @@ secondary: the self-service app may set any user's secret, but must never be abl
 3. Real passwords never appear in Terraform state, logs, or the app's responses.
 4. Rotating the password in the app makes the connection work again on the next credential refresh, with no
    Terraform run.
-5. Users receive an email 30 days before expiry and at expiry, with a link to the app.
+5. Users receive a welcome email with a link to the app when they are onboarded.
 6. Removing a user from the group or the mapping and re-applying removes all of their objects.
 
 ### Non-goals
@@ -42,8 +43,7 @@ secondary: the self-service app may set any user's secret, but must never be abl
 ## 2. Concepts
 
 - **Source:** one external database system (e.g. `oracle_dwh`, `teradata_edw`). Defined once in
-  `config/sources.yaml`: `connection_type`, host, port, extra connection options, foreign catalog options,
-  `password_lifetime_days`.
+  `config/sources.yaml`: `connection_type`, host, port, extra connection options, foreign catalog options.
 - **User unit:** for one user on one source, exactly **one secret + one connection + one catalog** (plus grants).
   A user mapped to two sources has two units.
 - **Mapping:** `config/user_mapping.yaml`, per source: `databricks_username → db_username`. Maintained by the
@@ -65,7 +65,7 @@ flowchart LR
   U -->|5. query| CAT[Catalog per user]
   CAT --> CONN
   CONN -->|6. named DB login| DB[(Source DB)]
-  KV -->|SecretNearExpiry / Expired| EG[Event Grid] --> LA[Logic App] -->|email via ACS| U
+  KV -->|SecretNewVersionCreated<br/>placeholder| EG[Event Grid] --> LA[Logic App] -->|welcome email via ACS| U
   KV -->|diagnostic logs| SEN[Log Analytics / Sentinel]
   AUD[system.access.audit / Databricks diagnostic logs] --> SEN
   TF[Terraform users stack] -->|create / remove| CONN
@@ -86,7 +86,7 @@ Shared:
 - **Platform SP** (Entra app registration + Databricks account service principal), with optional federated
   credential (OIDC) for CI so that no long-lived secret is needed.
 - **Credential App** (Section 5) and its **writer SP**.
-- **Expiry notifier**: one Event Grid system topic per vault, subscribed to a Logic App; Azure Communication
+- **Notifier**: one Event Grid system topic per vault, subscribed to a Logic App; Azure Communication
   Services Email (Azure-managed domain by default, customer-verified domain optional).
 - Databricks workspace diagnostic settings (Unity Catalog / accounts categories) → the same Log Analytics workspace.
 
@@ -148,10 +148,11 @@ Its credential must be protected (prefer OIDC federation from CI; no human use).
       Unity Catalog volume created by the platform stack, readable only by the app's service principal
       (`READ_VOLUME` granted through the app's resources).
 2. **First password and every rotation (Credential App):** the user first changes the password on the source
-   database, then sets it in the app. The app calls `setSecret` with `expires = now + password_lifetime_days`
-   and `status=active` tags. The connection picks the new value up on its next credential refresh.
-3. **Reminder:** Key Vault emits `SecretNearExpiry` (30 days before) and `SecretExpired`. Event Grid → Logic App,
-   which reads the secret metadata, **skips placeholders**, and emails `owner` via ACS with the app URL.
+   database, then sets it in the app. The app calls `setSecret` with `status=active` tags and no expiry. Compute
+   started after the change uses the new value; running compute keeps the old one until it restarts.
+3. **Welcome email:** each placeholder version written at onboarding fires `SecretNewVersionCreated`. Event Grid →
+   Logic App, which reads the version's tags and, **only for `status=placeholder`** and an `owner` that is an
+   email address, emails the owner via ACS with the app URL.
 4. **DB username change in the mapping:** connection updated in place; secret untouched.
 5. **Offboarding** (removed from group or mapping, then apply): grants → catalog → connection → secret deleted.
    Key Vault soft-delete / purge protection follow the customer's vault policy.
@@ -171,10 +172,10 @@ Its credential must be protected (prefer OIDC federation from CI; no human use).
   secret later.)
 - **Endpoints:**
   - `GET /` — reads the manifest, shows only the caller's sources with status from metadata
-    (`not set yet` / `set on <date>, expires on <date>`). No units → message pointing to the platform team.
+    (`not set yet` / `set on <date>`). No units → message pointing to the platform team.
   - `POST /sources/{source}/password` — CSRF check; source must be in the caller's manifest entry (otherwise 404,
     so sources are not enumerable); password entered twice, non-empty, ≤ max length; then `setSecret` on the
-    caller's secret name with expiry + tags; shows the new expiry. The password is never echoed, logged or stored.
+    caller's secret name with tags. The password is never echoed, logged or stored.
   - `GET /healthz`.
 - **Hardening:** `Cache-Control: no-store`; request bodies never logged; small in-memory per-user write limit;
   one structured audit log line per write (`user, source, secret_name, result`, never the value), since Key Vault
@@ -191,7 +192,7 @@ config/
 modules/
   source_vault/      # Key Vault, access connector, service credential, UC Key Vault connection, backed schema, diagnostics
   credential_app/    # writer SP, custom role, secret scope, databricks_app, CAN_USE
-  expiry_notifier/   # Event Grid system topics, Logic App (workflow JSON in repo), ACS Email
+  notifier/          # Event Grid system topics, Logic App (workflow JSON in repo), ACS Email
   user_unit/         # placeholder, UC import, connection, catalog, grants, offboarding delete
 stacks/
   platform/
@@ -228,11 +229,10 @@ users A and B (two Databricks CLI profiles). Not run in CI.
 | # | Scenario | Checks |
 |---|---|---|
 | E1 | Onboarding | Units exist for A and B; secret is `status=placeholder`; A sees only A's catalog |
-| E2 | First password | A sets the password via the app → query on A's catalog succeeds; secret has expiry + `status=active`; users-stack `terraform plan` shows no changes; **the password string does not appear in either state file** |
-| E3 | Rotation | Change A's DB password and update it in the app → query succeeds after refresh |
+| E2 | First password | A sets the password via the app → query on A's catalog succeeds; secret has `status=active`; users-stack `terraform plan` shows no changes; **the password string does not appear in either state file** |
+| E3 | Rotation | Change A's DB password and update it in the app → query succeeds after a warehouse restart |
 | E4 | Isolation | B's POST for A's source → 404; B cannot query A's catalog; B cannot read A's secret through the UC API |
-| E5 | Expiry notification | Short `password_lifetime_days` → Logic App run succeeds and ACS send is accepted; a placeholder triggers no email |
-| E6 | Offboarding | Remove A from the mapping, apply → A's catalog, connection and secret are gone; app shows no sources for A |
+| E5 | Offboarding, re-onboarding, welcome email | Remove A from the mapping, apply → A's catalog, connection and secret are gone; app shows no sources for A; restore and apply → new placeholder and a Logic App run that sent the welcome email |
 
 CI (GitHub Actions) runs only the static checks and unit tests; it never deploys.
 
@@ -266,8 +266,9 @@ CI (GitHub Actions) runs only the static checks and unit tests; it never deploys
 2. **Import before connection:** gate with `data "databricks_secret_uc"` (lookup by name, metadata only). E1 verifies.
 3. **Placeholders:** `azurerm_key_vault_secret.value_wo` (write-only, never in state) replaces the control-plane
    approach; offboarding deletes natively. E2 verifies the state contains no password.
-4. **Expired secrets:** Key Vault still returns expired secrets (`exp` is informational for secret get), so
-   queries do not break at the Key Vault expiry date; they break when the DB password expires.
+4. **No expiry in Key Vault (decided 2026-12-29):** password expiry is owned by the source or the directory (for
+   example Entra prompting the user), so secrets carry no `exp` and the project sends no reminders on a clock of
+   its own. Users update the app after changing the password on the source.
 5. **Identity header:** `X-Forwarded-Email` (configurable; `X-Forwarded-Preferred-Username` alternative).
    Workload identity federation for Apps is not relied upon.
 6. **`USE CONNECTION`:** not needed to query a foreign catalog on serverless / standard access mode; catalog

@@ -9,7 +9,7 @@ so that sessions and audit on the source database stay per person, while:
 - **nobody** can read a password from Databricks, neither the user nor other users;
 - each user sets their own password in a small self-service Databricks App, which can set secrets but never read
   them;
-- users get an email before the password expires;
+- users get an email with the app link when they are onboarded;
 - per-user objects are created and removed by Terraform from a group and a mapping file.
 
 This is a reference implementation for customers to deploy in their own Azure and Azure Databricks environment.
@@ -26,7 +26,7 @@ flowchart LR
   U -->|5. query| CAT[Catalog per user]
   CAT --> CONN
   CONN -->|6. named DB login| DB[(Source DB)]
-  KV -->|SecretNearExpiry / Expired| EG[Event Grid] --> LA[Logic App] -->|email via ACS| U
+  KV -->|SecretNewVersionCreated<br/>placeholder| EG[Event Grid] --> LA[Logic App] -->|welcome email via ACS| U
   KV -->|diagnostic logs| SEN[Log Analytics / Sentinel]
   AUD[system.access.audit / Databricks diagnostic logs] --> SEN
   TF[Terraform users stack] -->|create / remove| CONN
@@ -36,7 +36,8 @@ flowchart LR
 
 - `stacks/platform` (applied rarely, by an admin): per source a Key Vault, a read-only service credential, a Unity
   Catalog Key Vault connection and a Key Vault-backed secret schema; the Credential App and its writer SP; the
-  expiry notifier (Event Grid, Logic App, Azure Communication Services Email); audit logs to Log Analytics.
+  notifier for the welcome email (Event Grid, Logic App, Azure Communication Services Email); audit logs to Log
+  Analytics.
 - `stacks/users` (applied on every group or mapping change, as the platform SP): one **user unit** per user per
   source.
 

@@ -1,5 +1,5 @@
 locals {
-  logic_app_name = "${var.name_prefix}-expiry-notifier"
+  logic_app_name = "${var.name_prefix}-notifier"
   managed_domain = var.custom_domain == null
 }
 
@@ -90,10 +90,10 @@ resource "azurerm_eventgrid_system_topic" "vault" {
 
 resource "azurerm_eventgrid_system_topic_event_subscription" "vault" {
   for_each             = var.vaults
-  name                 = "expiry-to-logic-app"
+  name                 = "new-version-to-logic-app"
   system_topic         = azurerm_eventgrid_system_topic.vault[each.key].name
   resource_group_name  = var.resource_group_name
-  included_event_types = ["Microsoft.KeyVault.SecretNearExpiry", "Microsoft.KeyVault.SecretExpired"]
+  included_event_types = ["Microsoft.KeyVault.SecretNewVersionCreated"]
 
   webhook_endpoint {
     url                  = local.workflow_outputs.callbackUrl.value
