@@ -5,7 +5,8 @@
     "acsEndpoint": { "type": "String" },
     "senderAddress": { "type": "String" },
     "appUrl": { "type": "String" },
-    "managedByTag": { "type": "String" }
+    "managedByTag": { "type": "String" },
+    "vaultNames": { "type": "Array" }
   },
   "triggers": {
     "manual": { "type": "Request", "kind": "Http", "inputs": { "schema": { "type": "array" } } }
@@ -30,50 +31,59 @@
             "type": "Foreach",
             "foreach": "@triggerBody()",
             "actions": {
-              "Get_versions": {
-                "type": "Http",
-                "inputs": {
-                  "method": "GET",
-                  "uri": "@{concat('https://', items('For_each_event')?['data']?['VaultName'], '.vault.azure.net/secrets/', items('For_each_event')?['data']?['ObjectName'], '/versions?api-version=7.4')}",
-                  "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
-                }
-              },
-              "Find_version": {
-                "type": "Query",
-                "runAfter": { "Get_versions": [ "Succeeded" ] },
-                "inputs": {
-                  "from": "@body('Get_versions')?['value']",
-                  "where": "@endsWith(item()?['id'], concat('/', items('For_each_event')?['data']?['Version']))"
-                }
-              },
-              "Should_notify": {
+              "Is_known_vault": {
                 "type": "If",
-                "runAfter": { "Find_version": [ "Succeeded" ] },
                 "expression": {
-                  "and": [
-                    { "greater": [ "@length(body('Find_version'))", 0 ] },
-                    { "equals": [ "@first(body('Find_version'))?['tags']?['status']", "placeholder" ] },
-                    { "equals": [ "@contains(coalesce(first(body('Find_version'))?['tags']?['owner'], ''), '@')", true ] },
-                    { "equals": [ "@first(body('Find_version'))?['tags']?['managed-by']", "@parameters('managedByTag')" ] }
-                  ]
+                  "and": [ { "equals": [ "@contains(parameters('vaultNames'), toLower(coalesce(items('For_each_event')?['data']?['VaultName'], '')))", true ] } ]
                 },
                 "actions": {
-                  "Send_email": {
+                  "Get_versions": {
                     "type": "Http",
                     "inputs": {
-                      "method": "POST",
-                      "uri": "@{concat(parameters('acsEndpoint'), '/emails:send?api-version=2023-03-31')}",
-                      "headers": { "Content-Type": "application/json" },
-                      "body": {
-                        "senderAddress": "@parameters('senderAddress')",
-                        "recipients": { "to": [ { "address": "@{first(body('Find_version'))?['tags']?['owner']}" } ] },
-                        "content": {
-                          "subject": "Set your database password",
-                          "plainText": "@{concat('You now have a personal Databricks connection to the database source ', first(body('Find_version'))?['tags']?['source'], '. To use it, enter your database password here: ', parameters('appUrl'), '. Whenever you change that password on the database, update it here as well.')}"
-                        }
-                      },
-                      "authentication": { "type": "ManagedServiceIdentity", "audience": "https://communication.azure.com" }
+                      "method": "GET",
+                      "uri": "@{concat('https://', items('For_each_event')?['data']?['VaultName'], '.vault.azure.net/secrets/', items('For_each_event')?['data']?['ObjectName'], '/versions?api-version=7.4')}",
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "https://vault.azure.net" }
                     }
+                  },
+                  "Find_version": {
+                    "type": "Query",
+                    "runAfter": { "Get_versions": [ "Succeeded" ] },
+                    "inputs": {
+                      "from": "@body('Get_versions')?['value']",
+                      "where": "@endsWith(item()?['id'], concat('/', items('For_each_event')?['data']?['Version']))"
+                    }
+                  },
+                  "Should_notify": {
+                    "type": "If",
+                    "runAfter": { "Find_version": [ "Succeeded" ] },
+                    "expression": {
+                      "and": [
+                        { "greater": [ "@length(body('Find_version'))", 0 ] },
+                        { "equals": [ "@first(body('Find_version'))?['tags']?['status']", "placeholder" ] },
+                        { "equals": [ "@contains(coalesce(first(body('Find_version'))?['tags']?['owner'], ''), '@')", true ] },
+                        { "equals": [ "@first(body('Find_version'))?['tags']?['managed-by']", "@parameters('managedByTag')" ] }
+                      ]
+                    },
+                    "actions": {
+                      "Send_email": {
+                        "type": "Http",
+                        "inputs": {
+                          "method": "POST",
+                          "uri": "@{concat(parameters('acsEndpoint'), '/emails:send?api-version=2023-03-31')}",
+                          "headers": { "Content-Type": "application/json" },
+                          "body": {
+                            "senderAddress": "@parameters('senderAddress')",
+                            "recipients": { "to": [ { "address": "@{first(body('Find_version'))?['tags']?['owner']}" } ] },
+                            "content": {
+                              "subject": "Set your database password",
+                              "plainText": "@{concat('You now have a personal Databricks connection to the database source ', first(body('Find_version'))?['tags']?['source'], '. To use it, enter your database password here: ', parameters('appUrl'), '. Whenever you change that password on the database, update it here as well.')}"
+                            }
+                          },
+                          "authentication": { "type": "ManagedServiceIdentity", "audience": "https://communication.azure.com" }
+                        }
+                      }
+                    },
+                    "else": { "actions": {} }
                   }
                 },
                 "else": { "actions": {} }

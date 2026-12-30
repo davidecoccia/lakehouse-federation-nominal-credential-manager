@@ -157,10 +157,18 @@ The vault firewall also lets Azure trusted services through (`bypass = "AzureSer
 `modules/source_vault/main.tf`); they still need a Key Vault role to read anything. If your policy forbids the
 bypass, set it to `None` and test that every path above still works.
 
-### The welcome email link
+### Design decision: welcome email with the app link
 
-The welcome email contains only the Credential App's address (the `app_url` platform output): the same URL for
-every user, with no token, code or pre-signed parameter. Opening it goes through the normal Databricks sign-in,
-and the app identifies the person only from that sign-in, so a forwarded or forged email cannot sign anyone in.
-Tell users they can also open the app from the workspace's Apps page or a bookmark, and send from your own
-domain (see deployment).
+The welcome email deliberately keeps the link to the Credential App and asks the user to set their password
+there. It contains only the app's address (the `app_url` platform output): the same URL for every user, with no
+token, code or pre-signed parameter. Opening it goes through the normal Databricks sign-in, and the app
+identifies the person only from that sign-in, so a forwarded or forged email cannot sign anyone in.
+
+The residual risk is phishing: a copy of this email could link to a lookalike page that collects passwords, and a
+legitimate "enter your password here" email makes such copies look normal. This risk was considered and accepted
+in favour of a direct onboarding message. Reduce it in your environment: send from your own verified domain (see
+deployment), tell users the app's address in onboarding material and that it is also on the workspace's Apps
+page, and include the email in awareness training.
+
+The notifier only calls the vaults this project created: an event naming any other vault is ignored before any
+Key Vault request.

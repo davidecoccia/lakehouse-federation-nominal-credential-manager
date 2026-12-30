@@ -45,6 +45,8 @@ locals {
           senderAddress = { value = local.sender_address }
           appUrl        = { value = var.app_url }
           managedByTag  = { value = "nominal-credential-manager" }
+          # Only these vaults are ever called: an event naming any other vault is ignored.
+          vaultNames = { value = sort([for id in values(var.vaults) : lower(basename(id))]) }
         }
       }
     }]

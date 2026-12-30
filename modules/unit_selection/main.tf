@@ -19,6 +19,16 @@ variable "user_mapping" {
     condition     = alltrue([for s in keys(var.user_mapping) : contains(var.source_names, s)])
     error_message = "user_mapping references a source that is not defined in sources.yaml."
   }
+
+  # Nominal access: every person needs their own database account. Compared case-insensitively, as most
+  # databases treat unquoted account names.
+  validation {
+    condition = alltrue([
+      for s, users in var.user_mapping :
+      length(distinct([for db in values(users) : lower(trimspace(db))])) == length(users)
+    ])
+    error_message = "user_mapping maps two people to the same database account on one source. Every person needs their own account."
+  }
 }
 
 variable "object_prefix" {

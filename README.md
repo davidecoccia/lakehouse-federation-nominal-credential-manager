@@ -6,7 +6,8 @@ so that sessions and audit on the source database stay per person, while:
 
 - the password lives **only** in Azure Key Vault and reaches Unity Catalog as an
   [external (Key Vault-backed) Unity Catalog secret](https://learn.microsoft.com/en-us/azure/databricks/security/secrets/external-secrets);
-- **nobody** can read a password from Databricks, neither the user nor other users;
+- users cannot read any password from Databricks, not even their own; the few identities that technically can
+  are listed in [docs/security.md](docs/security.md#trust-boundaries);
 - each user sets their own password in a small self-service Databricks App, which can set secrets but never read
   them;
 - users get an email with the app link when they are onboarded;

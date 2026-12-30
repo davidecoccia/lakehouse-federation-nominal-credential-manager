@@ -44,3 +44,15 @@ run "rejects_unknown_source" {
 
   expect_failures = [var.user_mapping]
 }
+
+run "rejects_shared_database_account" {
+  command = plan
+
+  variables {
+    source_names    = ["pg_main"]
+    group_usernames = []
+    user_mapping    = { pg_main = { "a@contoso.com" = "shared_db", "b@contoso.com" = "SHARED_DB " } }
+  }
+
+  expect_failures = [var.user_mapping]
+}
