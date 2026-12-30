@@ -275,3 +275,8 @@ CI (GitHub Actions) runs only the static checks and unit tests; it never deploys
 6. **`USE CONNECTION`:** not needed to query a foreign catalog on serverless / standard access mode; catalog
    privileges suffice. On dedicated (single-user) compute the caller must own the connection, so the README states
    that users must query from serverless or standard access mode compute.
+7. **Self-service only (decided 2026-12-30):** the only credential flow is the person setting their own database
+   password in the Credential App; there are no per-source credential modes. Sources must use database-local
+   accounts whose password is independent of the corporate directory. PAM-managed Databricks-only accounts are
+   documented as an alternative in `docs/security.md`, not implemented; proxy authentication is rejected because
+   it is not per-person login.

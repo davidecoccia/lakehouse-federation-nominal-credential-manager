@@ -42,6 +42,41 @@ Credential App may set any user's secret, but can never read one.
   prompting the user). Stored secrets carry no `exp`, so this project never sends reminders on a clock of its own;
   users update the app after they change the password on the source.
 
+## Design decision: self-service passwords only
+
+This project supports exactly one way for a password to reach Key Vault: each person sets the password of **their
+own** database account in the Credential App. This is deliberate. It keeps a single, simple flow, and the database
+login stays the person's own.
+
+What this requires of every source:
+
+- **Database-local accounts with an independent password.** The password must not be checked against the
+  corporate directory (AD or LDAP), synced from it by an identity-management tool, or kept equal to it by habit.
+  Otherwise the vault holds people's corporate passwords, and cached stale values can lock their directory
+  accounts. Use least-privilege accounts, read-only by default.
+- **Password authentication.** Kerberos and token-mapped accounts (for example Entra ID users mapped in the
+  database) cannot log in through a username/password connection.
+- **Check it per source at onboarding**, with the DBAs and the directory team. On Oracle, for example:
+  `SELECT username, authentication_type, external_name FROM dba_users` (`PASSWORD` is a local account, `GLOBAL`
+  is directory-backed, `EXTERNAL` is Kerberos or OS authentication); the `ldap_directory_access` parameter and
+  `dsi.ora` / `ldap.ora`; whether a password filter or sync tool pushes directory passwords to the database; and
+  whether the database accepts a user's new directory password right after they change it, with no other action.
+
+Not supported: credentials that the person does not set themselves, such as PAM-managed accounts, and proxy
+authentication (one technical account connecting on behalf of each user), which is not per-person login.
+
+### Alternative: PAM-managed accounts
+
+Organisations that do not want people to type database passwords at all can use a privileged access management
+(PAM) tool instead. Each person gets a second, Databricks-only database account with least-privilege grants, and
+the PAM tool sets and rotates its password and syncs it into the source's Key Vault (for example CyberArk Secrets
+Hub). The person never knows the password, so there is no Credential App and no welcome email. Per-person audit
+on the database is then tied to that Databricks-only account.
+
+This project does not implement it. To adapt the users stack: do not create the placeholder, and have the PAM tool
+write each secret under the name the naming module computes (`u-` plus the first 40 hex characters of the SHA-256
+of the lower-cased username); the connection, catalog and grants work unchanged.
+
 ## Identity of app users
 
 The app identifies the caller from the `X-Forwarded-Email` header set by the Databricks Apps proxy after

@@ -13,6 +13,9 @@ does not harden the workspace.
   pro/serverless SQL warehouse, TD2 authentication only).
 - The Entra group synced to the Databricks account (SCIM or automatic identity management) and assigned to the
   workspace. Group membership is read from Databricks, so changes in Entra reach the users stack after the sync.
+- Per-person **database-local accounts whose password is independent of the corporate directory** (not checked
+  against AD/LDAP, not synced, not kept equal by users), on every source. Check each source at onboarding; see
+  [Design decision: self-service passwords only](security.md#design-decision-self-service-passwords-only).
 - End users are not metastore admins. A metastore admin can see every user's catalog and grant themselves access to
   it. Check the metastore owner: if it is a broad group such as `account users`, every user is a metastore admin.
 - Log Analytics workspace with Microsoft Sentinel enabled.
