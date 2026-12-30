@@ -25,6 +25,12 @@ def test_e1_onboarding(env):
     # and in a sandbox whose metastore is owned by `account users` every test identity is one.
     assert _effective(env, catalog_a, env.user_a) >= {"USE_CATALOG", "USE_SCHEMA", "SELECT"}
     assert _effective(env, catalog_a, env.user_b) == set()
+    # User catalogs and the secrets catalog are bound to the approved workspaces only.
+    workspace_id = env.ws_admin.get_workspace_id()
+    for catalog in (catalog_a, env.secrets_catalog):
+        assert env.ws_admin.catalogs.get(catalog).isolation_mode.value == "ISOLATED", catalog
+        bound = env.ws_admin.workspace_bindings.get(catalog).workspaces or []
+        assert workspace_id in bound, catalog
 
 
 def _effective(env, catalog: str, principal: str) -> set[str]:
@@ -120,8 +126,15 @@ def test_e5_offboarding_reonboarding_and_welcome_email(env):
 
         assert catalog_a not in [c.name for c in env.ws_admin.catalogs.list()]
         assert catalog_a not in [c.name for c in env.ws_admin.connections.list()]
-        deleted = az_kv("list-deleted", "--vault-name", env.vaults["pg_main"])
-        assert any(d["name"] == secret_a for d in deleted)
+        # Key Vault's deleted-secrets list is eventually consistent: a secret deleted at the end of the apply can
+        # take a few seconds to appear in it.
+        deadline = time.time() + 60
+        while not (soft_deleted := any(d["name"] == secret_a
+                                       for d in az_kv("list-deleted", "--vault-name", env.vaults["pg_main"]))):
+            if time.time() > deadline:
+                break
+            time.sleep(5)
+        assert soft_deleted
         time.sleep(70)  # manifest cache TTL in the app is 60 s
         assert "PG main" not in env.app_a.page()
     finally:

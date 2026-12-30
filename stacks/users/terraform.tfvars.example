@@ -2,3 +2,4 @@ databricks_host          = "https://adb-1234567890123456.7.azuredatabricks.net"
 users_group_display_name = "sg-databricks-federation-users"
 secrets_catalog_name     = "nominal_credentials"            # platform output secrets_catalog_name
 manifest_volume_path     = "/Volumes/nominal_credentials/admin/manifest"  # platform output manifest_volume_path
+catalog_workspace_ids    = [1234567890123456] # platform output catalog_workspace_ids

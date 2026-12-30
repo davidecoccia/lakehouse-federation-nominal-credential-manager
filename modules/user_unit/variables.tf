@@ -11,7 +11,11 @@ variable "catalog_options" { type = map(string) }
 variable "catalog_privileges" { type = list(string) }
 
 variable "workspace_ids" {
-  description = "If non-empty, the catalog is ISOLATED and bound to these workspaces only."
+  description = "Workspaces the ISOLATED catalog is bound to; it is reachable from no other workspace."
   type        = list(number)
-  default     = []
+
+  validation {
+    condition     = length(var.workspace_ids) > 0
+    error_message = "Bind every user catalog to at least one approved workspace."
+  }
 }

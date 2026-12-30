@@ -7,3 +7,4 @@ output "app_url" { value = module.credential_app.app_url }
 output "app_source_code_path" { value = module.credential_app.source_code_path }
 output "logic_app_name" { value = module.notifier.logic_app_name }
 output "key_vaults" { value = { for name, m in module.source_vault : name => m.key_vault_name } }
+output "catalog_workspace_ids" { value = var.catalog_workspace_ids }

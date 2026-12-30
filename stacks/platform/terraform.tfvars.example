@@ -6,3 +6,4 @@ databricks_host                  = "https://adb-1234567890123456.7.azuredatabric
 databricks_workspace_resource_id = "/subscriptions/.../resourceGroups/.../providers/Microsoft.Databricks/workspaces/..."
 log_analytics_workspace_id       = "/subscriptions/.../resourceGroups/.../providers/Microsoft.OperationalInsights/workspaces/..."
 users_group_display_name         = "sg-databricks-federation-users"
+catalog_workspace_ids            = [1234567890123456] # approved workspaces: the app's and the users'

@@ -44,7 +44,7 @@ resource "databricks_catalog" "this" {
   name            = var.object_name
   connection_name = databricks_connection.this.name
   options         = var.catalog_options
-  isolation_mode  = length(var.workspace_ids) > 0 ? "ISOLATED" : "OPEN"
+  isolation_mode  = "ISOLATED" # reachable only from the workspaces bound below
   force_destroy   = true
   comment         = "Foreign catalog for ${var.username} on ${var.source_name}. Managed by nominal-credential-manager."
 }
@@ -57,7 +57,8 @@ resource "databricks_workspace_binding" "this" {
 
 # Authoritative: any grant added by hand on a user catalog is removed on the next apply.
 resource "databricks_grants" "this" {
-  catalog = databricks_catalog.this.name
+  depends_on = [databricks_workspace_binding.this] # an ISOLATED catalog is unreachable until it is bound
+  catalog    = databricks_catalog.this.name
   grant {
     principal  = var.username
     privileges = var.catalog_privileges

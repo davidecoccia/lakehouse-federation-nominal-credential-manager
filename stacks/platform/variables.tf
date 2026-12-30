@@ -48,6 +48,19 @@ variable "secrets_catalog_name" {
   default = "nominal_credentials"
 }
 
+variable "catalog_workspace_ids" {
+  description = <<-EOT
+    Approved workspaces (IDs) the secrets catalog is bound to: the workspace that runs the Credential App and every
+    workspace where users query their catalogs. Pass the same list to the users stack.
+  EOT
+  type        = list(number)
+
+  validation {
+    condition     = length(var.catalog_workspace_ids) > 0
+    error_message = "catalog_workspace_ids must list at least one approved workspace: the secrets catalog is ISOLATED."
+  }
+}
+
 variable "secrets_catalog_storage_root" {
   description = "Managed storage for the secrets catalog (needed when the metastore has no root storage)."
   type        = string

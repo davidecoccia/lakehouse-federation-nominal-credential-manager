@@ -32,7 +32,7 @@ operator IP and the region's Databricks serverless **outbound** prefixes, taken 
    host, usernames; for a service principal user B use its application ID as the username).
 2. Platform stack (as admin), with `sources_file` pointing at `tests/e2e/config/sources.yaml` and, sandbox only,
    `key_vault_network = { default_action = "Allow", ip_rules = [] }`, `key_vault_purge_protection = false` and
-   `platform_sp_workspace_admin = true`.
+   `platform_sp_workspace_admin = true`. In both stacks set `catalog_workspace_ids` to the sandbox workspace ID.
 3. Deploy the app: `databricks apps deploy <app_name> --source-code-path <app_source_code_path>`.
 4. Users stack **as the platform SP**, with `sources_file` and `user_mapping_file` pointing at
    `tests/e2e/config/`, and `include_service_principals = true` when user B is a service principal.

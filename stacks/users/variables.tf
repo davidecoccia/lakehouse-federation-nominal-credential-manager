@@ -32,6 +32,11 @@ variable "catalog_privileges" {
 }
 
 variable "catalog_workspace_ids" {
-  type    = list(number)
-  default = []
+  description = "Approved workspaces (IDs) the user catalogs are bound to. Same list as the platform stack's."
+  type        = list(number)
+
+  validation {
+    condition     = length(var.catalog_workspace_ids) > 0
+    error_message = "catalog_workspace_ids must list at least one approved workspace: user catalogs are always ISOLATED."
+  }
 }

@@ -54,16 +54,26 @@ resource "databricks_grant" "platform_metastore" {
 
 # --- Secrets catalog + manifest volume ---
 resource "databricks_catalog" "secrets" {
-  name         = var.secrets_catalog_name
-  storage_root = var.secrets_catalog_storage_root
-  owner        = databricks_service_principal.platform.application_id
-  comment      = "Key Vault-backed personal DB passwords. Managed by nominal-credential-manager."
+  name           = var.secrets_catalog_name
+  storage_root   = var.secrets_catalog_storage_root
+  owner          = databricks_service_principal.platform.application_id
+  isolation_mode = "ISOLATED" # reachable only from the workspaces bound below
+  comment        = "Key Vault-backed personal DB passwords. Managed by nominal-credential-manager."
+}
+
+resource "databricks_workspace_binding" "secrets" {
+  for_each       = toset([for id in var.catalog_workspace_ids : tostring(id)])
+  securable_name = databricks_catalog.secrets.name
+  workspace_id   = each.value
 }
 
 # Ownership moves to the platform SP at creation; the admin running this stack keeps only what it needs to
 # create the schemas and the volume below. No READ SECRET on the existing schemas, but CREATE SCHEMA lets the admin
 # create objects that reach the vaults: the admin is trusted like the platform SP (see docs/security.md).
 resource "databricks_grant" "deployer_secrets_catalog" {
+  # An ISOLATED catalog is unreachable until it is bound: everything inside it waits for the binding (the schemas,
+  # the volume and the source vaults all depend on this grant).
+  depends_on = [databricks_workspace_binding.secrets]
   catalog    = databricks_catalog.secrets.name
   principal  = data.databricks_current_user.deployer.user_name
   privileges = ["USE_CATALOG", "USE_SCHEMA", "CREATE_SCHEMA", "CREATE_VOLUME"]

@@ -1,7 +1,8 @@
 # Security model
 
 **Priority:** the critical control is *who can read a password*. Who can *set* a password is secondary: the
-Credential App may set any user's secret, but can never read one.
+Credential App may set any user's secret, but can never read one. The app refuses to start in local dev mode
+(`NCM_DEV_MODE`, a fixed test identity) when it runs inside Databricks Apps.
 
 ## Identities
 
@@ -20,6 +21,9 @@ Credential App may set any user's secret, but can never read one.
   Catalog requirement), so it can technically read passwords through Unity Catalog; granting it Key Vault
   Secrets Officer (needed by Terraform for placeholders and offboarding) adds no new capability. Protect its
   credential: prefer OIDC federation from CI, and never use it as a person.
+- **Catalogs are bound to approved workspaces.** The secrets catalog and every user catalog are `ISOLATED` and
+  reachable only from the workspaces in `catalog_workspace_ids`, not from other workspaces attached to the same
+  metastore (for example development workspaces with weaker controls).
 - **The writer SP can overwrite but never read passwords.** The worst it can do is replace a password, which
   breaks that user's queries until they set it again.
 - **The app code is part of the trust boundary.** Anyone able to modify it could capture typed passwords. The code

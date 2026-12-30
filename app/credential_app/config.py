@@ -29,7 +29,11 @@ def load_config(path: str) -> AppConfig:
         name: SourceConfig(name, s["display_name"], s["vault_uri"])
         for name, s in raw["sources"].items()
     }
-    dev_user = os.environ.get("NCM_DEV_USER") if os.environ.get("NCM_DEV_MODE") == "1" else None
+    dev_mode = os.environ.get("NCM_DEV_MODE") == "1"
+    # Databricks Apps sets DATABRICKS_APP_NAME in every app: the fixed dev identity must never run there.
+    if dev_mode and os.environ.get("DATABRICKS_APP_NAME"):
+        raise RuntimeError("NCM_DEV_MODE is for local development only; it is refused inside Databricks Apps.")
+    dev_user = os.environ.get("NCM_DEV_USER") if dev_mode else None
     return AppConfig(
         sources=sources,
         manifest_path=raw["manifest_path"],
