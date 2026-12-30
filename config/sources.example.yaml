@@ -1,0 +1,19 @@
+# Copy to config/sources.yaml. user/password are added per user by the users stack; never put them here.
+sources:
+  oracle_dwh:
+    display_name: Oracle DWH
+    connection_type: ORACLE
+    key_vault_name: kv-ncm-oracle-dwh
+    connection_options:
+      host: oracle-dwh.contoso.internal
+      port: "1521"
+    catalog_options:
+      service_name: DWH
+  teradata_edw:
+    display_name: Teradata EDW
+    connection_type: TERADATA
+    key_vault_name: kv-ncm-teradata-edw
+    connection_options:
+      host: teradata-edw.contoso.internal
+      port: "1025"
+    catalog_options: {}

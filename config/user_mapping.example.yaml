@@ -1,0 +1,8 @@
+# Copy to config/user_mapping.yaml. Per source: Databricks username (Entra UPN) => DB username.
+# Users get a unit only if they are ALSO members of the Databricks group (synced from Entra).
+user_mapping:
+  oracle_dwh:
+    mario.rossi@contoso.com: U123456
+    anna.bianchi@contoso.com: U234567
+  teradata_edw:
+    mario.rossi@contoso.com: MROSSI

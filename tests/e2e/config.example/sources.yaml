@@ -1,0 +1,13 @@
+sources:
+  pg_main:
+    display_name: PG main
+    connection_type: POSTGRESQL
+    key_vault_name: kv-ncm-e2e-main-CHANGE
+    connection_options: { host: CHANGE.postgres.database.azure.com, port: "5432" }
+    catalog_options: { database: postgres }
+  pg_extra:
+    display_name: PG extra
+    connection_type: POSTGRESQL
+    key_vault_name: kv-ncm-e2e-extra-CHANGE
+    connection_options: { host: CHANGE.postgres.database.azure.com, port: "5432" }
+    catalog_options: { database: postgres }

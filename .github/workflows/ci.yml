@@ -1,0 +1,46 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: "1.11.4" }
+      - uses: terraform-linters/setup-tflint@v4
+      - run: terraform fmt -check -recursive
+      - name: validate
+        run: |
+          for d in modules/* stacks/*; do
+            terraform -chdir="$d" init -backend=false -input=false >/dev/null
+            terraform -chdir="$d" validate
+          done
+      # The stacks read config/*.yaml, which is git-ignored: lint against the committed examples.
+      - name: example config
+        run: |
+          cp config/sources.example.yaml config/sources.yaml
+          cp config/user_mapping.example.yaml config/user_mapping.yaml
+      - run: tflint --init && tflint --recursive --config "$PWD/.tflint.hcl"
+      - name: unit tests (naming parity, unit selection)
+        run: |
+          terraform -chdir=modules/naming test
+          terraform -chdir=modules/unit_selection test
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: cd app && uv run --python 3.11 ruff check . && uv run --python 3.11 pytest -v
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

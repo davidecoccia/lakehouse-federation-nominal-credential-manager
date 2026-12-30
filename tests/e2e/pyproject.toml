@@ -1,0 +1,17 @@
+[project]
+name = "ncm-e2e"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["pytest>=8", "httpx>=0.27", "databricks-sdk>=0.40", "psycopg[binary]>=3.2", "pyyaml>=6"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint.per-file-ignores]
+"helpers.py" = ["E402"]  # sys.path insert before importing the app's naming module

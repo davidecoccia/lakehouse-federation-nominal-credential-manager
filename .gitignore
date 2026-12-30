@@ -1,0 +1,17 @@
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.isaac/
+.superpowers/
+config/sources.yaml
+config/user_mapping.yaml
+tests/e2e/config/
+.DS_Store
