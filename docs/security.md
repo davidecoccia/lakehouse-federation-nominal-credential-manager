@@ -86,3 +86,81 @@ the units manifest sees no sources and can write nothing. Requests without the h
 **Sign out** in the app links to the proxy's `/.auth/sign_out`, which clears only the app's session cookie. A user
 still signed in to the workspace is signed back in on the next visit without a prompt; to end access on a shared
 machine, sign out of both the app and the workspace.
+
+## Residual risks controlled by the deploying organisation
+
+This repository is a template. The risks below cannot be removed by its code, or depend on per-environment
+configuration that does not belong in a public repo. Each deployment must control them itself.
+
+### The platform SP can act as any user
+
+Lakehouse Federation logs in to the source with the password the connection references, and the connection owner
+must hold `READ SECRET` on it. The platform SP owns every per-user connection, so whoever controls its credential
+can query any source as any user, or read the passwords through Unity Catalog. This is inherent to per-user
+connections in Unity Catalog: removing value reads from its Key Vault role would not take that capability away.
+A login on the source database therefore shows *which account* was used, not proof that the named person acted.
+
+Controls for your environment:
+
+- Run the users stack only from your CI, with an OIDC federated credential for the platform SP (no client
+  secret), on runners inside your network. Limit who can change the pipeline or trigger it.
+- Activate the platform SP's privileged roles just in time (Entra PIM or equivalent) where your tooling allows it.
+- Alert on any Key Vault `SecretGet` by an identity other than the access connector, and on schema or connection
+  creation in the secrets catalog (`system.access.audit`). Correlate the source databases' login records with
+  `system.access.audit` and query history to detect logins that no user query explains.
+
+### Workspace admins are inside the trust boundary
+
+A workspace admin, human or service principal, can change the Credential App code and capture typed passwords,
+and can manage the secret scope that holds the writer SP's client secret. Treat every workspace admin as able to
+read passwords. Keep the group small and audited.
+
+`platform_sp_workspace_admin` exists for workspaces whose users group is workspace-local, where the narrower
+*Group manager* role cannot be granted. Prefer an account group with the platform SP as Group manager (see
+prerequisites), and leave the variable `false`.
+
+### Source definitions and the user mapping are access-control decisions
+
+`config/sources.yaml` and `config/user_mapping.yaml` are per-environment configuration, so this public repo
+ignores them in git and does not validate their content. They decide where every user's password is sent (the
+source `host`) and which database account each person gets. Keep them in a private repository with a protected
+branch and four-eyes approval on every change, and check in review that:
+
+- every host and port is an approved endpoint of that source;
+- no two people map to the same database account on a source;
+- no privileged, administrative or technical account is mapped (for example `SYS` or DBA roles).
+
+Where possible, generate the mapping from your identity-governance (joiner-mover-leaver) system rather than
+editing it by hand.
+
+### Encryption in transit is a per-source setting
+
+The users stack passes each source's `connection_options` to Unity Catalog unchanged and does not check them.
+Configure every source to encrypt traffic and verify the server's identity, using that connector's options. For
+example, Oracle encrypts with Native Network Encryption by default, which does not authenticate the server:
+use `encryption_protocol` TLS with the server certificate. Check the Lakehouse Federation documentation of each
+connector, and verify the setting at onboarding.
+
+### Key Vault network exposure
+
+The project creates the vaults but not their network: private endpoints and DNS are yours (see prerequisites).
+Several components reach the vault data plane, and each path must fit your network policy:
+
+- the users-stack runner (placeholders), Unity Catalog (password reads at query time) and the Credential App
+  (writes): use private connectivity where your Databricks setup supports it;
+- the notifier Logic App (Consumption), which has no private networking. Allowing its outbound IPs opens the
+  vaults to IP ranges shared by every Azure customer in the region. Where that is not acceptable, replace it with
+  Logic App Standard on a virtual network with private endpoints, or remove `module "notifier"` from
+  `stacks/platform` (users then get the app link from you instead of by email).
+
+The vault firewall also lets Azure trusted services through (`bypass = "AzureServices"` in
+`modules/source_vault/main.tf`); they still need a Key Vault role to read anything. If your policy forbids the
+bypass, set it to `None` and test that every path above still works.
+
+### The welcome email link
+
+The welcome email contains only the Credential App's address (the `app_url` platform output): the same URL for
+every user, with no token, code or pre-signed parameter. Opening it goes through the normal Databricks sign-in,
+and the app identifies the person only from that sign-in, so a forwarded or forged email cannot sign anyone in.
+Tell users they can also open the app from the workspace's Apps page or a bookmark, and send from your own
+domain (see deployment).

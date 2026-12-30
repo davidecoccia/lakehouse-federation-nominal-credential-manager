@@ -33,7 +33,8 @@ does not harden the workspace.
   Logic Apps are not a Key Vault trusted service and cannot use private endpoints, so with the default
   `key_vault_network = { default_action = "Deny" }` welcome emails fail with 403. Allow the Logic App's outbound IP
   addresses for your region in `key_vault_network.ip_rules`, or replace the Logic App with one that has network
-  access to the vaults (for example Logic App Standard with VNet integration).
+  access to the vaults (for example Logic App Standard with VNet integration). Those outbound IPs are shared by
+  every Azure customer in the region; see [Key Vault network exposure](security.md#key-vault-network-exposure).
 
 ## Compute used by end users
 
